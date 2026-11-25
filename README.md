@@ -1,8 +1,10 @@
 # Fresh Fusion — beauty store
 
+> **Prepaid only:** there is no cash on delivery. Checkout is Razorpay-only and PIN codes that only support COD are treated as undeliverable.
+
 ## Quick start
 1. Create a Supabase project → **Connect → Transaction pooler**; put the host and user (`postgres.<ref>`) in `.env.local` (the DB password is already there).
-2. `npm install && npm run init-db && npm run seed` (creates tables, then adds a starter catalog).
+2. `npm install && npm run init-db && npm run seed` (creates tables, then adds 16 sample products; or paste `supabase/seed.sql` into the Supabase SQL editor after init-db).
 3. `npm run dev` (needs the Vercel CLI), sign up on the site, then `set -a; . ./.env.local; set +a; node scripts/make-admin.js you@example.com` to unlock `/admin`.
 4. Deploy: import the GitHub repo in Vercel and add the same variables (see `.env.example`).
 

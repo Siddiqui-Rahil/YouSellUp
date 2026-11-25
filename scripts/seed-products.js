@@ -9,11 +9,19 @@ const ITEMS = [
   ['Radiance Vitamin C Serum', 'Skincare', 34, '#e8defa', 'A brightening daily serum with 10% vitamin C.', 25],
   ['Cloud Hydrating Cream', 'Skincare', 28, '#f1ebfb', 'Lightweight 48-hour moisture for all skin types.', 30],
   ['Gentle Rose Cleanser', 'Skincare', 19, '#f9d9e6', 'A soft gel cleanser with rose water.', 40],
+  ['Hyaluronic Dew Toner', 'Skincare', 22, '#dfe8fb', 'A hydrating mist-toner that preps skin for serum.', 35],
+  ['Overnight Lilac Sleeping Mask', 'Skincare', 31, '#e9e4fb', 'Wake up to plump, calm skin. Lavender and ceramides.', 20],
+  ['SPF 50 Sheer Sunscreen', 'Skincare', 21, '#fbeedb', 'No white cast, no grease. Daily broad-spectrum protection.', 45],
   ['Lilac Velvet Lip Tint', 'Makeup', 18, '#fbdbe8', 'Buildable colour with a soft velvet finish.', 50],
   ['Petal Glow Highlighter', 'Makeup', 24, '#fde9f1', 'A silky powder for a natural lit-from-within glow.', 20],
+  ['Soft Focus Skin Tint', 'Makeup', 29, '#f6e3d5', 'Light, breathable coverage with a satin finish.', 28],
+  ['Lash Lift Mascara', 'Makeup', 17, '#d9d2e9', 'Length and curl that lasts all day, smudge-free.', 40],
+  ['Rosewood Blush Duo', 'Makeup', 23, '#f7cfdc', 'Two flattering shades in a silky, blendable formula.', 25],
   ['Midnight Bloom Eau de Parfum', 'Fragrance', 62, '#dfe8fb', 'Jasmine, amber and warm musk. 50 ml.', 15],
   ['Soft Musk Body Mist', 'Fragrance', 26, '#e9e4fb', 'A light everyday mist. 100 ml.', 35],
-  ['Silk Repair Hair Oil', 'Hair Care', 22, '#fbeedb', 'Smooths frizz and adds shine without weight.', 30]
+  ['Fresh Fig Roll-On Perfume', 'Fragrance', 20, '#e3ecd9', 'Green fig and cedar in a pocket-sized roller. 10 ml.', 30],
+  ['Silk Repair Hair Oil', 'Hair Care', 22, '#fbeedb', 'Smooths frizz and adds shine without weight.', 30],
+  ['Lavender Scalp Shampoo', 'Hair Care', 18, '#e8defa', 'Sulphate-free cleanse that soothes the scalp.', 38]
 ];
 const slugify = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 

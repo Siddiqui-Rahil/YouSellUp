@@ -82,6 +82,7 @@
             </div>
             <h2>Delivery Address</h2>
             ${ffAddressFields('checkout', user ? user.addressParts : null)}
+            <p class="pay-hint"><strong>Prepaid orders only</strong> — we don't offer cash on delivery. Pay securely by UPI, card or netbanking.</p>
             <p class="pay-hint" id="payHint">Enter your PIN code above. The Pay button unlocks once we confirm we deliver there.</p>
             <button type="submit" class="btn" id="payBtn" disabled>Pay</button>
             <p class="pay-hint pay-timer-note">Complete payment within 5 minutes, or your items may be released.</p>

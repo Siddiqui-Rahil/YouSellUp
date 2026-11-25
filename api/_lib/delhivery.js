@@ -33,7 +33,9 @@ async function checkPincode(pin) {
     // temporarily suspended.
     const result = pc
       ? {
-          serviceable: (pc.pre_paid === 'Y' || pc.cod === 'Y') && !/embargo/i.test(pc.remarks || ''),
+          // Prepaid only: we don't offer cash on delivery, so a PIN that
+          // only supports COD counts as not serviceable.
+          serviceable: pc.pre_paid === 'Y' && !/embargo/i.test(pc.remarks || ''),
           prepaid: pc.pre_paid === 'Y',
           cod: pc.cod === 'Y',
           district: pc.district || null,
