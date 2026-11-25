@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fresh Fusion — Beauty & Cosmetics</title>
+<meta name="description" content="Fresh Fusion: skincare, makeup and fragrance for a radiant you.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@500;600;700&family=Poppins:wght@300;400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="topbar">Free shipping on orders over $50 · Use code <strong>FUSION15</strong> for 15% off</div>
+
+<header class="header">
+  <div class="container nav">
+    <a href="#" class="logo">Fresh<span>Fusion</span></a>
+    <nav id="menu" class="menu">
+      <a href="#home">Home</a>
+      <a href="#categories">Shop</a>
+      <a href="#products">Best Sellers</a>
+      <a href="#offer">Offers</a>
+      <a href="#reviews">Reviews</a>
+      <a href="#journal">Journal</a>
+    </nav>
+    <div class="actions">
+      <button class="icon-btn" aria-label="Search">⌕</button>
+      <button class="icon-btn cart-btn" aria-label="Cart">🛍<span id="cartCount" class="badge">0</span></button>
+      <button class="icon-btn burger" id="burger" aria-label="Menu">☰</button>
+    </div>
+  </div>
+</header>
+
+<section id="home" class="hero">
+  <div class="container hero-grid">
+    <div class="hero-text">
+      <span class="eyebrow">New Season Collection</span>
+      <h1>Glow with <em>nature-inspired</em> beauty</h1>
+      <p>Clean, cruelty-free skincare and cosmetics crafted to bring out your natural radiance.</p>
+      <div class="hero-cta">
+        <a href="#products" class="btn">Shop Now</a>
+        <a href="#categories" class="btn btn-ghost">Explore Categories</a>
+      </div>
+    </div>
+    <div class="hero-art" aria-hidden="true">
+      <div class="blob b1"></div><div class="blob b2"></div>
+      <div class="bottle">
+        <div class="cap"></div><div class="body"><span>Fresh<br>Fusion</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="perks container">
+  <div><b>🌿</b><h4>100% Natural</h4><p>Plant-based formulas</p></div>
+  <div><b>🐰</b><h4>Cruelty Free</h4><p>Never tested on animals</p></div>
+  <div><b>🚚</b><h4>Fast Delivery</h4><p>2–4 business days</p></div>
+  <div><b>↩</b><h4>Easy Returns</h4><p>30-day guarantee</p></div>
+</section>
+
+<section id="categories" class="section container">
+  <h2 class="title">Shop by Category</h2>
+  <div class="cats">
+    <a class="cat c1" href="#products" data-filter="skincare"><span>Skincare</span></a>
+    <a class="cat c2" href="#products" data-filter="makeup"><span>Makeup</span></a>
+    <a class="cat c3" href="#products" data-filter="fragrance"><span>Fragrance</span></a>
+    <a class="cat c4" href="#products" data-filter="hair"><span>Hair Care</span></a>
+  </div>
+</section>
+
+<section id="products" class="section container">
+  <h2 class="title">Best Sellers</h2>
+  <div class="filters">
+    <button class="chip active" data-filter="all">All</button>
+    <button class="chip" data-filter="skincare">Skincare</button>
+    <button class="chip" data-filter="makeup">Makeup</button>
+    <button class="chip" data-filter="fragrance">Fragrance</button>
+    <button class="chip" data-filter="hair">Hair</button>
+  </div>
+  <div class="grid" id="grid"></div>
+</section>
+
+<section id="offer" class="offer">
+  <div class="container offer-in">
+    <div>
+      <span class="eyebrow light">Limited Time</span>
+      <h2>Up to 30% off the Radiance Ritual set</h2>
+      <p>Cleanser, serum and moisturiser — your complete daily routine.</p>
+      <a href="#products" class="btn btn-light">Grab the Deal</a>
+    </div>
+    <div class="timer" id="timer"></div>
+  </div>
+</section>
+
+<section id="reviews" class="section container">
+  <h2 class="title">Loved by Our Customers</h2>
+  <div class="reviews">
+    <blockquote><p>"My skin has never felt so soft. The serum is a miracle in a bottle."</p><cite>— Aisha K.</cite><div class="stars">★★★★★</div></blockquote>
+    <blockquote><p>"Beautiful pigments and long lasting. The lilac lip tint is my daily go-to."</p><cite>— Meera S.</cite><div class="stars">★★★★★</div></blockquote>
+    <blockquote><p>"Fast shipping, gorgeous packaging and the fragrance is dreamy."</p><cite>— Sara L.</cite><div class="stars">★★★★☆</div></blockquote>
+  </div>
+</section>
+
+<section id="journal" class="section container">
+  <h2 class="title">From the Journal</h2>
+  <div class="posts">
+    <article><div class="thumb t1"></div><small>Skincare · 5 min read</small><h3>A 5-step evening routine for glowing skin</h3></article>
+    <article><div class="thumb t2"></div><small>Makeup · 4 min read</small><h3>Soft lilac tones: how to wear them every day</h3></article>
+    <article><div class="thumb t3"></div><small>Wellness · 6 min read</small><h3>Ingredients to look for in a clean moisturiser</h3></article>
+  </div>
+</section>
+
+<section class="news">
+  <div class="container">
+    <h2>Join the Fusion Club</h2>
+    <p>Get 10% off your first order and early access to launches.</p>
+    <form id="newsForm"><input type="email" placeholder="Your email address" required><button class="btn">Subscribe</button></form>
+    <p id="newsMsg" class="msg"></p>
+  </div>
+</section>
+
+<footer class="footer">
+  <div class="container foot-grid">
+    <div><a href="#" class="logo">Fresh<span>Fusion</span></a><p>Clean beauty for every day.</p></div>
+    <div><h5>Shop</h5><a href="#categories">Skincare</a><a href="#categories">Makeup</a><a href="#categories">Fragrance</a></div>
+    <div><h5>Help</h5><a href="#">Shipping</a><a href="#">Returns</a><a href="#">Contact</a></div>
+    <div><h5>Follow</h5><a href="#">Instagram</a><a href="#">Pinterest</a><a href="#">TikTok</a></div>
+  </div>
+  <div class="copy">© <span id="yr"></span> Fresh Fusion. All rights reserved.</div>
+</footer>
+
+<script src="script.js"></script>
+</body>
+</html>
