@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Checkout — Fresh Fusion</title>
+<link rel="icon" type="image/x-icon" href="favicon.ico">
+<link rel="icon" type="image/png" sizes="32x32" href="media/favicon-32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="media/favicon-16.png">
+<link rel="apple-touch-icon" sizes="180x180" href="media/favicon-180.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@500;600;700&family=Poppins:wght@300;400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<header>
+  <div class="logo"><a href="index.html">Fresh Fusion</a></div>
+  <nav>
+    <a href="index.html#collection">Shop</a>
+    <a href="index.html#story">Our Story</a>
+    <a href="index.html#contact">Contact</a>
+    <a href="cart.html" id="navCartLink">Cart</a>
+    <a href="account.html" id="navAccountLink">Login</a>
+  </nav>
+</header>
+
+<section class="shop-wrap">
+  <h1>Checkout</h1>
+  <div id="checkoutContent">
+    <p class="cart-empty">Loading…</p>
+  </div>
+</section>
+
+<script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+<script src="js/auth.js"></script>
+<script src="js/address.js"></script>
+<script>
+  const checkoutContent = document.getElementById('checkoutContent');
+
+  function formatRupees(n) {
+    return '₹' + n.toLocaleString('en-IN');
+  }
+
+  function render(cart, user) {
+    const lines = cart.items.map((item) => `
+      <div class="checkout-summary-row">
+        <span>${ffEscapeHtml(item.name)} × ${item.qty}</span>
+        <span>${formatRupees(item.lineTotal)}</span>
+      </div>
+    `).join('');
+
+    checkoutContent.innerHTML = `
+      <div class="checkout-grid">
+        <div>
+          ${lines}
+          <div class="checkout-summary-row">
+            <span>Subtotal</span>
+            <span>${formatRupees(cart.total)}</span>
+          </div>
+          <div class="checkout-summary-row">
+            <span>Delivery <small class="ship-note" id="shipNote">(set by your PIN code)</small></span>
+            <span id="shipAmt">\u2014</span>
+          </div>
+          <div class="checkout-summary-total">
+            <span>Total</span>
+            <span id="grandTotal">${formatRupees(cart.total)}</span>
+          </div>
+        </div>
+        <div class="checkout-address-box">
+          <p class="auth-error" id="checkoutError"></p>
+          <form id="checkoutForm">
+            <h2>${user ? 'Contact' : 'Your details'}</h2>
+            <div class="addr-fields">
+              ${user ? '' : `
+              <label for="guestName">Full name</label>
+              <input type="text" id="guestName" maxlength="100" autocomplete="name">
+              <label for="guestEmail">Email <span class="addr-hint">(optional — for your order confirmation)</span></label>
+              <input type="email" id="guestEmail" maxlength="254" autocomplete="email">`}
+              <label for="checkoutPhone">Mobile number</label>
+              <input type="tel" id="checkoutPhone" maxlength="15" inputmode="tel" autocomplete="tel" placeholder="10-digit mobile number">
+            </div>
+            <h2>Delivery Address</h2>
+            ${ffAddressFields('checkout', user ? user.addressParts : null)}
+            <p class="pay-hint" id="payHint">Enter your PIN code above. The Pay button unlocks once we confirm we deliver there.</p>
+            <button type="submit" class="btn" id="payBtn" disabled>Pay</button>
+            <p class="pay-hint pay-timer-note">Complete payment within 5 minutes, or your items may be released.</p>
+            ${user ? '' : '<p class="checkout-login-hint">Have an account? <a href="login.html">Log in</a> to use your saved address and see your order history.</p>'}
+          </form>
+        </div>
+      </div>
+    `;
+
+    // The delivery charge comes from the PIN code check below (the server works
+    // out the real charge again when you pay). Until a PIN is confirmed, none is added.
+    function updateTotals(charge) {
+      const known = typeof charge === 'number';
+      document.getElementById('shipAmt').textContent = known ? formatRupees(charge) : '\u2014';
+      document.getElementById('shipNote').textContent = known ? '' : '(set by your PIN code)';
+      const total = cart.total + (known ? charge : 0);
+      document.getElementById('grandTotal').textContent = formatRupees(total);
+      document.getElementById('payBtn').textContent = known ? 'Pay ' + formatRupees(total) : 'Pay';
+    }
+    updateTotals(null);
+
+    // Pay is only offered for a PIN code we deliver to (js/address.js reports each check).
+    let deliverable = false;
+    const payBtnEl = document.getElementById('payBtn');
+    const payHint = document.getElementById('payHint');
+    const hints = {
+      idle: 'Enter your PIN code above. The Pay button unlocks once we confirm we deliver there.',
+      checking: 'Checking delivery to your PIN code\u2026',
+      no: "We can't deliver to this PIN code yet, so payment isn't available. Try a different address.",
+      error: "We couldn't check delivery just now."
+    };
+    document.getElementById('checkoutForm').addEventListener('ff:pincheck', (e) => {
+      const state = e.detail.state;
+      deliverable = state === 'ok';
+      updateTotals(deliverable ? e.detail.shipping : null);
+      payBtnEl.disabled = !deliverable;
+      payHint.style.display = deliverable ? 'none' : '';
+      payHint.textContent = hints[state] || hints.idle;
+      if (state === 'error') {
+        const retry = document.createElement('button');
+        retry.type = 'button';
+        retry.className = 'btn-link';
+        retry.textContent = ' Try again';
+        retry.addEventListener('click', () => ffCheckPin(document.getElementById('checkoutPin')));
+        payHint.appendChild(retry);
+      }
+    });
+    // A saved address already has a PIN: check it straight away.
+    if (document.getElementById('checkoutPin').value.trim()) ffCheckPin(document.getElementById('checkoutPin'));
+
+    document.getElementById('checkoutForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const errorEl = document.getElementById('checkoutError');
+      errorEl.classList.remove('show');
+
+      // Pressing Enter can submit the form even while the button is hidden.
+      if (!deliverable) {
+        errorEl.textContent = 'Please enter a PIN code we deliver to before paying.';
+        errorEl.classList.add('show');
+        return;
+      }
+
+      const fail = (msg) => {
+        errorEl.textContent = msg;
+        errorEl.classList.add('show');
+        errorEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      };
+
+      let guest = null;
+      if (!user) {
+        guest = {
+          name: document.getElementById('guestName').value.trim(),
+          email: document.getElementById('guestEmail').value.trim()
+        };
+        if (!guest.name) return fail('Please enter your name.');
+        if (guest.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(guest.email)) return fail('Please enter a valid email address, or leave it blank.');
+      }
+      const phone = document.getElementById('checkoutPhone').value.trim();
+      if (!/^(\+91|91|0)?[6-9][0-9]{9}$/.test(phone.replace(/[\s()-]/g, ''))) {
+        return fail('Please enter a valid 10-digit mobile number.');
+      }
+      const address = ffReadAddress('checkout');
+      const addrError = ffValidateAddress(address);
+      if (addrError) return fail(addrError);
+      const csrf = await ffEnsureCsrf();
+
+      const payBtn = document.getElementById('payBtn');
+      const idleLabel = payBtn.textContent;
+      const resetBtn = () => { payBtn.disabled = !deliverable; payBtn.textContent = idleLabel; };
+      const post = async (url, body) => {
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf || '' },
+          credentials: 'same-origin',
+          body: JSON.stringify(body || {})
+        });
+        return { res, data: await res.json() };
+      };
+
+      payBtn.disabled = true;
+      payBtn.textContent = 'Starting payment…';
+
+      try {
+        // 1. The server prices the cart, holds the stock and opens a Razorpay order.
+        const { res, data } = await post('/api/create-order', { address, phone, guest });
+        if (!res.ok) {
+          resetBtn();
+          return fail(data.error || 'Could not start the payment.');
+        }
+
+        // 2. The buyer pays in Razorpay's window.
+        let finished = false;
+        const rzp = new Razorpay({
+          key: data.key_id,
+          amount: data.amount,
+          currency: data.currency,
+          name: 'Fresh Fusion',
+          description: 'Your Fresh Fusion order',
+          order_id: data.order_id,
+          prefill: data.prefill,
+          theme: { color: '#a8532b' },
+          handler: async (response) => {
+            // 3. Razorpay's signature is checked on the server before the order counts as paid.
+            finished = true;
+            payBtn.textContent = 'Confirming payment…';
+            try {
+              const verified = await post('/api/verify-payment', {
+                razorpay_payment_id: response.razorpay_payment_id,
+                razorpay_order_id: response.razorpay_order_id,
+                razorpay_signature: response.razorpay_signature
+              });
+              if (!verified.res.ok) {
+                resetBtn();
+                return fail((verified.data.error || 'We could not confirm your payment.') +
+                  ' If money was deducted, please contact us with payment ID ' + response.razorpay_payment_id + '.');
+              }
+              window.location.href = `order-confirmation.html?id=${verified.data.order.id}`;
+            } catch (err) {
+              resetBtn();
+              fail('We could not confirm your payment. If money was deducted, please contact us with payment ID ' +
+                response.razorpay_payment_id + '.');
+            }
+          },
+          modal: {
+            ondismiss: () => {
+              if (finished) return;
+              resetBtn();
+              fail('Payment cancelled. Your cart is still here whenever you are ready.');
+              post('/api/cancel-payment').catch(() => {}); // frees the held stock
+            }
+          }
+        });
+        rzp.on('payment.failed', (response) => {
+          fail((response.error && response.error.description) || 'Payment failed. Please try again.');
+        });
+        rzp.open();
+      } catch (err) {
+        resetBtn();
+        fail('Could not reach the server. Is the backend running?');
+      }
+    });
+  }
+
+  (async function loadCheckout() {
+    const user = await ffFetchMe(); // null for guests — they can order too
+    // Paid earlier but the page closed before we heard back? Go to that order.
+    const recovered = await ffRecoverPayment();
+    if (recovered) {
+      window.location.href = `order-confirmation.html?id=${recovered.id}`;
+      return;
+    }
+    const cart = await ffFetchCart();
+    if (!cart.items.length) {
+      window.location.href = 'cart.html';
+      return;
+    }
+    render(cart, user);
+  })();
+</script>
+</body>
+</html>

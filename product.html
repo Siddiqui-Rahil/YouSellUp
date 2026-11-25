@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Fresh Fusion</title>
+<link rel="icon" type="image/x-icon" href="/favicon.ico">
+<link rel="icon" type="image/png" sizes="32x32" href="/media/favicon-32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="/media/favicon-16.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/media/favicon-180.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@500;600;700&family=Poppins:wght@300;400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+
+<!-- One template for every product page. vercel.json serves it for
+     /products/<slug>.html; js/product.js fills it in from /api/products/<slug>.
+     Asset paths are absolute because the URL has a /products/ prefix. -->
+
+<header>
+  <div class="logo"><a href="/index.html">Fresh Fusion</a></div>
+  <nav>
+    <a href="/index.html#collection">Shop</a>
+    <a href="/index.html#story">Our Story</a>
+    <a href="/index.html#contact">Contact</a>
+    <a href="/cart.html" id="navCartLink">Cart</a>
+    <a href="/account.html" id="navAccountLink">Login</a>
+  </nav>
+</header>
+
+<section class="pdp-wrap" id="pdpRoot">
+  <p class="cart-empty">Loading…</p>
+</section>
+
+<!-- ================= NOTIFY ME MODAL ================= -->
+<div class="modal-overlay" id="notifyModal">
+  <div class="modal-box">
+    <button class="modal-close" id="notifyClose" aria-label="Close">&times;</button>
+    <h3>Notify Me</h3>
+    <span class="modal-product" id="notifyProductName">Product Name</span>
+    <p class="modal-copy">This piece is currently sold out. Leave your email and we'll let you know the moment it's back in stock.</p>
+    <form id="notifyForm">
+      <input type="email" id="notifyEmail" placeholder="you@example.com" required>
+      <button type="submit" class="btn">Notify Me</button>
+    </form>
+    <p class="modal-success" id="notifySuccess">Thanks! We'll email you as soon as it's back in stock.</p>
+  </div>
+</div>
+
+<script src="/js/auth.js"></script>
+<script src="/js/main.js"></script>
+<script src="/js/group.js"></script>
+<script src="/js/product.js"></script>
+</body>
+</html>

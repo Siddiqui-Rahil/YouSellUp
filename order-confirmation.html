@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Order Confirmed — Fresh Fusion</title>
+<link rel="icon" type="image/x-icon" href="favicon.ico">
+<link rel="icon" type="image/png" sizes="32x32" href="media/favicon-32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="media/favicon-16.png">
+<link rel="apple-touch-icon" sizes="180x180" href="media/favicon-180.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@500;600;700&family=Poppins:wght@300;400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<header>
+  <div class="logo"><a href="index.html">Fresh Fusion</a></div>
+  <nav>
+    <a href="index.html#collection">Shop</a>
+    <a href="index.html#story">Our Story</a>
+    <a href="index.html#contact">Contact</a>
+    <a href="cart.html" id="navCartLink">Cart</a>
+    <a href="account.html" id="navAccountLink">Login</a>
+  </nav>
+</header>
+
+<section class="shop-wrap">
+  <div id="orderContent">
+    <p class="cart-empty">Loading your order…</p>
+  </div>
+</section>
+
+<script src="js/auth.js"></script>
+<script>
+  const orderContent = document.getElementById('orderContent');
+
+  function formatRupees(n) {
+    return '₹' + n.toLocaleString('en-IN');
+  }
+
+  function render(order) {
+    const rows = order.items.map((item) => `
+      <div class="order-detail-row">
+        <img src="${ffEscapeHtml(item.image)}" alt="${ffEscapeHtml(item.name)}">
+        <div style="flex:1;">
+          <div>${ffEscapeHtml(item.name)} × ${item.qty}</div>
+        </div>
+        <div>${formatRupees(item.lineTotal)}</div>
+      </div>
+    `).join('');
+
+    const placedDate = new Date(order.createdAt).toLocaleDateString('en-IN', {
+      year: 'numeric', month: 'long', day: 'numeric'
+    });
+
+    orderContent.innerHTML = `
+      <div class="order-confirm">
+        <div class="order-check">&#10003;</div>
+        <h1>Order Placed</h1>
+        <p class="order-id">Order #${ffEscapeHtml(order.id)} · ${placedDate} · Status: ${ffEscapeHtml(order.status)}</p>
+        ${rows}
+        ${order.shipping > 0 ? `
+        <div class="checkout-summary-row">
+          <span>Delivery</span>
+          <span>${formatRupees(order.shipping)}</span>
+        </div>` : ''}
+        <div class="checkout-summary-total">
+          <span>Total</span>
+          <span>${formatRupees(order.total)}</span>
+        </div>
+        <div class="order-detail-address">
+          <strong>Delivery address</strong><br>
+          ${ffEscapeHtml(order.address)}
+        </div>
+        <div style="margin-top:32px;">
+          <a href="index.html#collection" class="btn">Continue Shopping</a>
+        </div>
+      </div>
+    `;
+  }
+
+  (async function loadOrder() {
+    const params = new URLSearchParams(window.location.search);
+    const id = params.get('id');
+    if (!id) {
+      orderContent.innerHTML = '<p class="cart-empty">No order specified.</p>';
+      return;
+    }
+
+    try {
+      const res = await fetch(`/api/orders/${id}`, { credentials: 'same-origin' });
+      const data = await res.json();
+      if (!res.ok) {
+        orderContent.innerHTML = `<p class="cart-empty">${ffEscapeHtml(data.error || 'Order not found.')}</p>`;
+        return;
+      }
+      render(data.order);
+    } catch (err) {
+      orderContent.innerHTML = '<p class="cart-empty">Could not reach the server.</p>';
+    }
+  })();
+</script>
+</body>
+</html>

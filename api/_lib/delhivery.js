@@ -1,0 +1,53 @@
+// Delivery serviceability by PIN code, via Delhivery's pin-codes API.
+// Env: DELHIVERY_TOKEN (Delhivery API token). If unset, checks are skipped.
+const { request } = require('./http');
+
+const TTL_MS = 10 * 60 * 1000;
+const cache = new Map(); // pin -> { at, result } (per serverless instance)
+
+// → { serviceable, prepaid, cod, district, stateCode }, or null when the
+// check couldn't be done (no token, timeout, Delhivery error). Callers decide
+// what to do on null; this never throws.
+async function checkPincode(pin) {
+  const token = process.env.DELHIVERY_TOKEN;
+  if (!token) return null;
+
+  const hit = cache.get(pin);
+  if (hit && Date.now() - hit.at < TTL_MS) return hit.result;
+
+  try {
+    // Token goes in a header, not the URL, so it never ends up in access logs.
+    const res = await request(
+      `https://track.delhivery.com/c/api/pin-codes/json/?filter_codes=${encodeURIComponent(pin)}`,
+      { headers: { Accept: 'application/json', Authorization: `Token ${token}` }, timeoutMs: 6000 }
+    );
+    if (!res.ok) {
+      console.error('Delhivery pin-code check failed:', res.status);
+      return null;
+    }
+    const data = JSON.parse(res.text);
+    const entry = (data.delivery_codes || [])[0];
+    const pc = entry && entry.postal_code;
+
+    // No entry = Delhivery doesn't serve this PIN. "Embargo" in remarks =
+    // temporarily suspended.
+    const result = pc
+      ? {
+          serviceable: (pc.pre_paid === 'Y' || pc.cod === 'Y') && !/embargo/i.test(pc.remarks || ''),
+          prepaid: pc.pre_paid === 'Y',
+          cod: pc.cod === 'Y',
+          district: pc.district || null,
+          stateCode: pc.state_code || null
+        }
+      : { serviceable: false, prepaid: false, cod: false, district: null, stateCode: null };
+
+    if (cache.size > 500) cache.clear();
+    cache.set(pin, { at: Date.now(), result });
+    return result;
+  } catch (err) {
+    console.error('Delhivery pin-code check error:', err.message);
+    return null;
+  }
+}
+
+module.exports = { checkPincode };

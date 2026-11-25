@@ -1,0 +1,22 @@
+{
+  "name": "fresh-fusion-store",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Fresh Fusion beauty store — static frontend + Vercel serverless API (Supabase-backed accounts, inventory, cart, orders)",
+  "scripts": {
+    "init-db": "node scripts/init-db.js",
+    "seed": "node scripts/seed-products.js",
+    "dev": "sh scripts/dev-local.sh"
+  },
+  "dependencies": {
+    "@supabase/ssr": "^0.12.7",
+    "@supabase/supabase-js": "^2.119.2",
+    "bcryptjs": "^2.4.3",
+    "express": "^4.19.2",
+    "express-rate-limit": "^7.4.0",
+    "express-session": "^1.18.0",
+    "helmet": "^7.1.0",
+    "pg": "^8.13.0",
+    "razorpay": "^2.9.8"
+  }
+}

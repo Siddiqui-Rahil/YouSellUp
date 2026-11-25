@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>My Account — Fresh Fusion</title>
+<link rel="icon" type="image/x-icon" href="favicon.ico">
+<link rel="icon" type="image/png" sizes="32x32" href="media/favicon-32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="media/favicon-16.png">
+<link rel="apple-touch-icon" sizes="180x180" href="media/favicon-180.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@500;600;700&family=Poppins:wght@300;400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<header>
+  <div class="logo"><a href="index.html">Fresh Fusion</a></div>
+  <nav>
+    <a href="index.html#collection">Shop</a>
+    <a href="index.html#story">Our Story</a>
+    <a href="index.html#contact">Contact</a>
+    <a href="cart.html" id="navCartLink">Cart</a>
+    <a href="account.html" id="navAccountLink">Login</a>
+  </nav>
+</header>
+
+<section class="auth-wrap">
+  <div class="auth-card account-card" id="accountCard">
+    <p class="account-loading" id="accountLoading">Checking your session…</p>
+  </div>
+</section>
+
+<script src="js/auth.js"></script>
+<script src="js/address.js"></script>
+<script>
+  function formatRupees(n) {
+    return '₹' + n.toLocaleString('en-IN');
+  }
+
+  function renderOrders(orders) {
+    if (!orders.length) {
+      return '<p class="account-empty">No orders yet — once you place one it\'ll show up here.</p>';
+    }
+    return `
+      <ul class="order-list">
+        ${orders.map((order) => {
+          const date = new Date(order.createdAt).toLocaleDateString('en-IN', {
+            year: 'numeric', month: 'short', day: 'numeric'
+          });
+          const itemCount = order.items.reduce((sum, i) => sum + i.qty, 0);
+          return `
+            <li class="order-row">
+              <div>
+                <a href="order-confirmation.html?id=${encodeURIComponent(order.id)}">Order #${ffEscapeHtml(order.id)}</a>
+                <div class="order-meta">${date} · ${itemCount} item${itemCount === 1 ? '' : 's'} · ${formatRupees(order.total)}</div>
+              </div>
+              <span class="order-status">${ffEscapeHtml(order.status)}</span>
+            </li>
+          `;
+        }).join('')}
+      </ul>
+    `;
+  }
+
+  async function loadOrders() {
+    try {
+      const res = await fetch('/api/orders', { credentials: 'same-origin' });
+      if (!res.ok) return [];
+      const data = await res.json();
+      return data.orders || [];
+    } catch (err) {
+      return [];
+    }
+  }
+
+  function wireAddressEditor(user) {
+    const editBtn = document.getElementById('editAddressBtn');
+    const form = document.getElementById('addressForm');
+    const error = document.getElementById('addressError');
+
+    editBtn.addEventListener('click', () => {
+      form.classList.toggle('show');
+    });
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      error.classList.remove('show');
+
+      const address = ffReadAddress('account');
+      const addrError = ffValidateAddress(address);
+      if (addrError) {
+        error.textContent = addrError;
+        error.classList.add('show');
+        return;
+      }
+      const res = await fetch('/api/account/address', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': window.ffCsrfToken || '' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ address })
+      });
+      const data = await res.json();
+
+      if (!res.ok) {
+        error.textContent = data.error || 'Could not save address.';
+        error.classList.add('show');
+        return;
+      }
+
+      loadAccount();
+    });
+  }
+
+  async function loadAccount() {
+    const card = document.getElementById('accountCard');
+    const user = await ffFetchMe();
+
+    if (!user) {
+      window.location.href = 'login.html';
+      return;
+    }
+
+    const joined = new Date(user.createdAt).toLocaleDateString('en-IN', {
+      year: 'numeric', month: 'long', day: 'numeric'
+    });
+
+    const orders = await loadOrders();
+
+    card.classList.add('account-wide');
+    card.innerHTML = `
+      <h1 class="account-name">Welcome, ${ffEscapeHtml(user.name)}</h1>
+      <p class="account-email">${ffEscapeHtml(user.email)}</p>
+      <p class="account-meta">Member since ${joined}</p>
+
+      <div class="account-section">
+        <h2>Delivery Address</h2>
+        ${user.address
+          ? `<p class="account-address-text">${ffEscapeHtml(user.address)}</p>`
+          : '<p class="account-address-empty">No address on file yet — you can add one now or at checkout.</p>'}
+        <button type="button" class="btn-link" id="editAddressBtn">${user.address ? 'Edit address' : 'Add address'}</button>
+        <form id="addressForm" class="account-address-form">
+          <p class="auth-error" id="addressError"></p>
+          ${ffAddressFields('account', user.addressParts)}
+          <button type="submit" class="btn">Save Address</button>
+        </form>
+      </div>
+
+      <div class="account-section">
+        <h2>My Orders</h2>
+        ${renderOrders(orders)}
+      </div>
+
+      <div class="account-section" style="text-align:center; border-top:none;">
+        <button class="btn" id="logoutBtn">Log Out</button>
+      </div>
+    `;
+
+    wireAddressEditor(user);
+
+    document.getElementById('logoutBtn').addEventListener('click', async () => {
+      await fetch('/api/logout', { method: 'POST', credentials: 'same-origin' });
+      window.location.href = 'index.html';
+    });
+  }
+
+  loadAccount();
+</script>
+</body>
+</html>
