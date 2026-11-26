@@ -34,10 +34,19 @@ const app = express();
 const ON_VERCEL = !!process.env.VERCEL;
 const IS_PROD = process.env.NODE_ENV === 'production' || ON_VERCEL;
 
-if (ON_VERCEL && !process.env.SESSION_SECRET) {
-  // Surfaces as a 500 with a clear message in Vercel's function logs rather
-  // than silently signing sessions with a secret anyone can read in the repo.
-  throw new Error('SESSION_SECRET env var is not set. Add it in Vercel → Project Settings → Environment Variables.');
+// Refuse to sign sessions with a secret anyone can read in the repo. Answer
+// every request with a clear JSON error instead of crashing the function.
+const MISSING_ENV = [];
+if (ON_VERCEL && !process.env.SESSION_SECRET) MISSING_ENV.push('SESSION_SECRET');
+if (!process.env.SUPABASE_DB_URL && !(process.env.SUPABASE_DB_HOST && process.env.SUPABASE_DB_USER && process.env.SUPABASE_DB_PASSWORD)) {
+  MISSING_ENV.push('SUPABASE_DB_HOST / SUPABASE_DB_USER / SUPABASE_DB_PASSWORD');
+}
+if (MISSING_ENV.length) {
+  app.use((req, res) => res.status(500).json({
+    error: 'Server is not configured: missing ' + MISSING_ENV.join(', ') + '. Add them in Vercel → Project Settings → Environment Variables, then redeploy.'
+  }));
+  module.exports = app;
+  return;
 }
 if (!ON_VERCEL && !process.env.SESSION_SECRET) {
   console.warn('Using a dev-only session secret. Set SESSION_SECRET before deploying.');
