@@ -356,13 +356,29 @@ app.post('/api/login', authLimiter, ah(async (req, res) => {
     return res.status(400).json({ error: 'Email and password are required.' });
   }
 
-  const normalizedEmail = email.toLowerCase().trim();
+  const normalizedEmail = email.toLowerCase().trim().slice(0, 254);
+  const ip = String(req.ip || '').slice(0, 64);
+
+  // Throttle guessing across all serverless instances: too many recent failures
+  // from this address, or against this account, and we don't even check the password.
+  const recent = (await query(
+    `SELECT count(*) FILTER (WHERE ip = $1)::int AS by_ip, count(*) FILTER (WHERE email = $2)::int AS by_email
+       FROM auth_attempts WHERE created_at > now() - interval '15 minutes' AND (ip = $1 OR email = $2)`,
+    [ip, normalizedEmail]
+  )).rows[0];
+  if (recent.by_ip >= 10 || recent.by_email >= 30) {
+    return res.status(429).json({ error: 'Too many failed attempts. Please try again in 15 minutes.' });
+  }
+
   const row = await findUserByEmail(normalizedEmail);
   const ok = await bcrypt.compare(password, row ? row.password_hash : DUMMY_HASH);
 
   if (!row || !ok) {
+    await query('INSERT INTO auth_attempts (email, ip) VALUES ($1, $2)', [normalizedEmail, ip]);
+    if (Math.random() < 0.05) await query("DELETE FROM auth_attempts WHERE created_at < now() - interval '1 day'");
     return res.status(401).json({ error: 'Invalid email or password.' });
   }
+  await query('DELETE FROM auth_attempts WHERE email = $1', [normalizedEmail]);
 
   await startSession(req, row.id);
   res.json({ user: publicUser(row), csrfToken: ensureCsrfToken(req) });

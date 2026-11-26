@@ -296,17 +296,32 @@ async function main() {
     );
   `;
 
+  // Failed logins, for a throttle that works across serverless instances
+  // (the in-memory rate limiter resets on every cold start).
+  await sql`
+    CREATE TABLE IF NOT EXISTS auth_attempts (
+      id BIGSERIAL PRIMARY KEY,
+      email TEXT NOT NULL,
+      ip TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+  `;
+  await sql`CREATE INDEX IF NOT EXISTS auth_attempts_email_idx ON auth_attempts (email, created_at)`;
+  await sql`CREATE INDEX IF NOT EXISTS auth_attempts_ip_idx ON auth_attempts (ip, created_at)`;
+
   // These tables are only ever accessed server-side with the database
   // password. Enabling RLS (with no policies) blocks Supabase's public
   // anon/authenticated API roles from reading users or password hashes.
   // As a second layer, also revoke the default grants Supabase gives those
   // roles, so access stays blocked even if someone later adds a loose policy.
-  for (const t of ['users', 'sessions', 'orders', 'payments', 'inventory', 'products', 'product_images', 'inventory_log', 'price_log', 'notify_requests', 'site_content']) {
-    const exists = await sql`SELECT to_regclass(${'public.' + t}) AS t`;
-    if (!exists.rows[0].t) continue;
-    await sql([`ALTER TABLE ${t} ENABLE ROW LEVEL SECURITY`]);
-    await sql([`REVOKE ALL ON TABLE ${t} FROM anon, authenticated`]);
+  const all = await sql`SELECT tablename FROM pg_tables WHERE schemaname = 'public'`;
+  for (const { tablename: t } of all.rows) {
+    await sql([`ALTER TABLE "${t}" ENABLE ROW LEVEL SECURITY`]);
+    await sql([`REVOKE ALL ON TABLE "${t}" FROM anon, authenticated`]);
   }
+  // Tables created in future start locked too.
+  await sql([`ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM anon, authenticated`]);
+  await sql([`ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON SEQUENCES FROM anon, authenticated`]);
 
   console.log('Tables ready: users, sessions, orders, payments, inventory.');
   process.exit(0);
