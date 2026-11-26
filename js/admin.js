@@ -250,6 +250,7 @@
         <button class="admin-tab" data-tab="products">Products &amp; photos</button>
         <button class="admin-tab" data-tab="categories">Categories</button>
         <button class="admin-tab" data-tab="order">Shop order</button>
+        <button class="admin-tab" data-tab="delivery">Delivery</button>
         <button class="admin-tab" data-tab="site">Site content</button>
         <button class="admin-tab" data-tab="activity">Activity</button>
       </div>
@@ -260,7 +261,7 @@
 
   function renderTab() {
     root.querySelectorAll('.admin-tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
-    ({ orders: renderOrders, inventory: renderInventory, prices: renderPrices, products: renderProducts, categories: renderCategories, order: renderOrder, site: renderSite, activity: renderActivity })[tab]();
+    ({ orders: renderOrders, inventory: renderInventory, prices: renderPrices, products: renderProducts, categories: renderCategories, order: renderOrder, delivery: renderDelivery, site: renderSite, activity: renderActivity })[tab]();
   }
 
   const thumb = (p) => p.image
@@ -737,6 +738,33 @@
   }
 
   // ---------- categories ----------
+  // ---------- Delivery charges ----------
+  async function renderDelivery() {
+    const panel = $('#adminPanel');
+    panel.innerHTML = '<p class="cart-empty">Loading\u2026</p>';
+    let c;
+    try { c = await api('GET', '/api/admin/shipping'); } catch (err) { panel.innerHTML = ''; return fail(err); }
+    panel.innerHTML = `
+      <div class="admin-card">
+        <h2>Delivery charges</h2>
+        <p class="admin-muted">One delivery charge is added to each order (not per item), based on the state of the delivery PIN code. Enter <strong>0</strong> for free delivery. Changes apply to new checkouts straight away; orders already placed keep the charge they were paid with.</p>
+        <form id="shipForm">
+          <label class="site-field"><span class="site-label">Maharashtra &amp; Gujarat (\u20b9)</span>
+            <input type="number" id="shipReduced" min="0" max="10000" step="0.01" value="${c.reduced}" required></label>
+          <label class="site-field"><span class="site-label">All other states (\u20b9)</span>
+            <input type="number" id="shipStandard" min="0" max="10000" step="0.01" value="${c.standard}" required></label>
+          <button type="submit" class="btn-small">Save delivery charges</button>
+        </form>
+      </div>`;
+    $('#shipForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const saved = await api('PUT', '/api/admin/shipping', { reduced: $('#shipReduced').value, standard: $('#shipStandard').value });
+        toast(`Saved: \u20b9${saved.reduced} (MH & GJ), \u20b9${saved.standard} (other states).`);
+      } catch (err) { fail(err); }
+    });
+  }
+
   // ---------- Site content: edit homepage text and images ----------
   async function renderSite() {
     const panel = $('#adminPanel');

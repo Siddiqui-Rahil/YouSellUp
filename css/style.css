@@ -694,3 +694,4 @@ a.group-option:hover{border-color:var(--rust);}
 .site-field input[type=text],.site-field textarea{width:100%; max-width:640px; padding:10px 12px; border:1px solid var(--line); font:0.9rem Poppins,sans-serif;}
 .site-img{margin-bottom:8px;}
 .site-img img{max-width:220px; max-height:140px; border:1px solid var(--line); display:block;}
+.site-field input[type=number]{width:100%; max-width:240px; padding:10px 12px; border:1px solid var(--line); font:0.9rem Poppins,sans-serif;}

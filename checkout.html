@@ -96,7 +96,7 @@
     // out the real charge again when you pay). Until a PIN is confirmed, none is added.
     function updateTotals(charge) {
       const known = typeof charge === 'number';
-      document.getElementById('shipAmt').textContent = known ? formatRupees(charge) : '\u2014';
+      document.getElementById('shipAmt').textContent = known ? (charge === 0 ? 'Free' : formatRupees(charge)) : '\u2014';
       document.getElementById('shipNote').textContent = known ? '' : '(set by your PIN code)';
       const total = cart.total + (known ? charge : 0);
       document.getElementById('grandTotal').textContent = formatRupees(total);

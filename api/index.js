@@ -18,7 +18,7 @@ const { getProduct, getProducts, getProductBySlug, listCatalog, listAll } = requ
 const { sendOrderConfirmation } = require('./_lib/email');
 const { checkPincode } = require('./_lib/delhivery');
 const { FIELDS: CMS_FIELDS, BY_KEY: CMS_BY_KEY } = require('./_lib/cms');
-const { shippingForStateCode } = require('./_lib/shipping');
+const { shippingForStateCode, getShippingCharges, saveShippingCharges, MAX_CHARGE } = require('./_lib/shipping');
 const Razorpay = require('razorpay');
 const { isEmptyAddress, parseAddress, serializeAddress, addressParts, formatAddress, STATE_BY_CODE } = require('./_lib/address');
 
@@ -447,7 +447,7 @@ app.get('/api/serviceability/:pincode', lightLimiter, ah(async (req, res) => {
     return res.status(502).json({ error: 'Could not check delivery right now. Please try again.' });
   }
   // The delivery charge is set by the state Delhivery reports for this PIN.
-  res.json({ pincode: pin, ...result, state: STATE_BY_CODE[result.stateCode] || null, shipping: result.serviceable ? shippingForStateCode(result.stateCode) : null });
+  res.json({ pincode: pin, ...result, state: STATE_BY_CODE[result.stateCode] || null, shipping: result.serviceable ? await shippingForStateCode(result.stateCode) : null });
 }));
 
 // ---------- Storefront catalog (public, read-only) ----------
@@ -668,7 +668,7 @@ async function prepareCheckout(req) {
   if (!delivery) {
     return fail(503, { error: "We couldn't verify your delivery location just now. Please try again in a moment." });
   }
-  const shipping = shippingForStateCode(delivery.stateCode);
+  const shipping = await shippingForStateCode(delivery.stateCode);
 
   const { items, total: subtotal } = await summarizeCart(productIds);
   if (items.length === 0) return fail(400, { error: 'Your cart items are no longer available.' });
@@ -1735,6 +1735,26 @@ app.get('/api/admin/slug-preview', requireAdmin, ah(async (req, res) => {
   if (!name) return res.json({ slug: '' });
   const except = parseInt(req.query.except, 10) || 0; // the product being edited keeps its own slug
   res.json({ slug: await uniqueSlug(name, except) });
+}));
+
+// ---- Delivery charges (two groups: Maharashtra + Gujarat, and all other states) ----
+app.get('/api/admin/shipping', requireAdmin, ah(async (req, res) => {
+  res.json(await getShippingCharges());
+}));
+
+app.put('/api/admin/shipping', requireAdmin, requireCsrf, ah(async (req, res) => {
+  const body = req.body || {};
+  const out = {};
+  for (const [field, label] of [['reduced', 'Maharashtra & Gujarat'], ['standard', 'Other states']]) {
+    const raw = body[field];
+    const n = typeof raw === 'number' ? raw : Number(String(raw == null ? '' : raw).trim());
+    if (String(raw).trim() === '' || !Number.isFinite(n) || n < 0 || n > MAX_CHARGE) {
+      return bad(res, `"${label}" must be an amount from 0 to ${MAX_CHARGE}.`);
+    }
+    out[field] = Math.round(n * 100) / 100;
+  }
+  await saveShippingCharges(out);
+  res.json(out);
 }));
 
 // ---- Editable site content (text + images on the homepage) ----

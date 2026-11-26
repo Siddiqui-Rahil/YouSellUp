@@ -298,6 +298,15 @@ async function main() {
     );
   `;
 
+  // Small admin-editable settings (currently the two delivery charges).
+  await sql`
+    CREATE TABLE IF NOT EXISTS settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+  `;
+
   // Failed logins, for a throttle that works across serverless instances
   // (the in-memory rate limiter resets on every cold start).
   await sql`
