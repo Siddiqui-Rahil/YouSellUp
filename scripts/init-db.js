@@ -283,12 +283,25 @@ async function main() {
     );
   `;
 
+  // Homepage text/images edited from /admin → Site content. Only changed
+  // fields have a row; the HTML supplies the defaults.
+  await sql`
+    CREATE TABLE IF NOT EXISTS site_content (
+      key TEXT PRIMARY KEY,
+      value TEXT,
+      image_data BYTEA,
+      content_type TEXT,
+      version INTEGER NOT NULL DEFAULT 1,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+  `;
+
   // These tables are only ever accessed server-side with the database
   // password. Enabling RLS (with no policies) blocks Supabase's public
   // anon/authenticated API roles from reading users or password hashes.
   // As a second layer, also revoke the default grants Supabase gives those
   // roles, so access stays blocked even if someone later adds a loose policy.
-  for (const t of ['users', 'sessions', 'orders', 'payments', 'inventory', 'products', 'product_images', 'inventory_log', 'price_log', 'notify_requests']) {
+  for (const t of ['users', 'sessions', 'orders', 'payments', 'inventory', 'products', 'product_images', 'inventory_log', 'price_log', 'notify_requests', 'site_content']) {
     const exists = await sql`SELECT to_regclass(${'public.' + t}) AS t`;
     if (!exists.rows[0].t) continue;
     await sql([`ALTER TABLE ${t} ENABLE ROW LEVEL SECURITY`]);

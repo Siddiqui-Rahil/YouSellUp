@@ -17,6 +17,7 @@ const PgSessionStore = require('./_lib/pgSessionStore');
 const { getProduct, getProducts, getProductBySlug, listCatalog, listAll } = require('./_lib/catalog');
 const { sendOrderConfirmation } = require('./_lib/email');
 const { checkPincode } = require('./_lib/delhivery');
+const { FIELDS: CMS_FIELDS, BY_KEY: CMS_BY_KEY } = require('./_lib/cms');
 const { shippingForStateCode } = require('./_lib/shipping');
 const Razorpay = require('razorpay');
 const { isEmptyAddress, parseAddress, serializeAddress, addressParts, formatAddress, STATE_BY_CODE } = require('./_lib/address');
@@ -88,7 +89,7 @@ app.use(helmet({
 const keepRawBody = (req, res, buf) => { req.rawBody = buf; };
 const smallJson = express.json({ limit: '100kb', verify: keepRawBody });
 const photoJson = express.json({ limit: '4.4mb', verify: keepRawBody }); // admin photo uploads (base64)
-app.use((req, res, next) => (/^\/api\/admin\/(products\/\d+\/images|images\/\d+\/replace)$/.test(req.path) ? photoJson : smallJson)(req, res, next));
+app.use((req, res, next) => (/^\/api\/admin\/(products\/\d+\/images|images\/\d+\/replace|site-image\/[a-z0-9_]+)$/.test(req.path) ? photoJson : smallJson)(req, res, next));
 app.use(session({
   store: new PgSessionStore(),
   name: 'ff.sid',
@@ -1708,6 +1709,71 @@ app.get('/api/admin/slug-preview', requireAdmin, ah(async (req, res) => {
   if (!name) return res.json({ slug: '' });
   const except = parseInt(req.query.except, 10) || 0; // the product being edited keeps its own slug
   res.json({ slug: await uniqueSlug(name, except) });
+}));
+
+// ---- Editable site content (text + images on the homepage) ----
+function siteContentView(rows) {
+  const texts = {}, images = {};
+  for (const r of rows) {
+    if (r.has_image) images[r.key] = `/api/site-image/${r.key}?v=${r.version}`;
+    else if (r.value != null && r.value !== '') texts[r.key] = r.value;
+  }
+  return { texts, images };
+}
+const SITE_ROWS = 'SELECT key, value, (image_data IS NOT NULL) AS has_image, version FROM site_content';
+
+// Public: only what the admin has changed; the page keeps its built-in text for the rest.
+app.get('/api/site-content', ah(async (req, res) => {
+  res.set('Cache-Control', 'public, max-age=30');
+  res.json(siteContentView((await query(SITE_ROWS)).rows));
+}));
+
+app.get('/api/site-image/:key', ah(async (req, res) => {
+  const { rows } = await query('SELECT image_data, content_type FROM site_content WHERE key = $1 AND image_data IS NOT NULL', [req.params.key]);
+  if (!rows[0]) return res.status(404).end();
+  res.set({ 'Content-Type': rows[0].content_type, 'Cache-Control': 'public, max-age=31536000, immutable', 'Content-Security-Policy': "default-src 'none'; sandbox" });
+  res.send(rows[0].image_data);
+}));
+
+app.get('/api/admin/site-content', requireAdmin, ah(async (req, res) => {
+  res.json({ fields: CMS_FIELDS, ...siteContentView((await query(SITE_ROWS)).rows) });
+}));
+
+// Save text fields: { values: { key: "text" } }. An empty string puts the built-in text back.
+app.put('/api/admin/site-content', requireAdmin, requireCsrf, ah(async (req, res) => {
+  const values = req.body && req.body.values;
+  if (!values || typeof values !== 'object') return bad(res, 'Nothing to save.');
+  for (const [key, raw] of Object.entries(values)) {
+    const f = CMS_BY_KEY.get(key);
+    if (!f || f.type === 'image' || typeof raw !== 'string') return bad(res, `Unknown field: ${key}`);
+    const v = raw.trim();
+    if (v.length > f.max) return bad(res, `"${f.label}" is too long (max ${f.max} characters).`);
+    if (v === '') await query('UPDATE site_content SET value = NULL, updated_at = now() WHERE key = $1', [key]);
+    else await query(`INSERT INTO site_content (key, value) VALUES ($1, $2)
+      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`, [key, v]);
+  }
+  res.json({ ok: true });
+}));
+
+app.post('/api/admin/site-image/:key', requireAdmin, requireCsrf, ah(async (req, res) => {
+  const f = CMS_BY_KEY.get(req.params.key);
+  const b64 = req.body && req.body.data;
+  if (!f || f.type !== 'image') return res.status(404).json({ error: 'Unknown image.' });
+  if (typeof b64 !== 'string') return bad(res, 'No image received.');
+  const buf = Buffer.from(b64, 'base64');
+  if (buf.length > MAX_PHOTO_BYTES) return bad(res, 'That photo is too large (max about 3 MB).');
+  const type = imageType(buf);
+  if (!type) return bad(res, 'Please upload a JPG, PNG or WebP photo.');
+  const { rows } = await query(`INSERT INTO site_content (key, image_data, content_type) VALUES ($1, $2, $3)
+    ON CONFLICT (key) DO UPDATE SET image_data = EXCLUDED.image_data, content_type = EXCLUDED.content_type,
+      version = site_content.version + 1, updated_at = now() RETURNING version`, [f.key, buf, type]);
+  res.json({ url: `/api/site-image/${f.key}?v=${rows[0].version}` });
+}));
+
+app.delete('/api/admin/site-image/:key', requireAdmin, requireCsrf, ah(async (req, res) => {
+  if (!CMS_BY_KEY.has(req.params.key)) return res.status(404).json({ error: 'Unknown image.' });
+  await query('UPDATE site_content SET image_data = NULL, content_type = NULL, version = version + 1, updated_at = now() WHERE key = $1', [req.params.key]);
+  res.json({ ok: true });
 }));
 
 // Upload one photo: JSON { data: <base64 of the image file> }.

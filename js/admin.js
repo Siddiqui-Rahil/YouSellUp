@@ -250,6 +250,7 @@
         <button class="admin-tab" data-tab="products">Products &amp; photos</button>
         <button class="admin-tab" data-tab="categories">Categories</button>
         <button class="admin-tab" data-tab="order">Shop order</button>
+        <button class="admin-tab" data-tab="site">Site content</button>
         <button class="admin-tab" data-tab="activity">Activity</button>
       </div>
       <div id="adminPanel"></div>`;
@@ -259,7 +260,7 @@
 
   function renderTab() {
     root.querySelectorAll('.admin-tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
-    ({ orders: renderOrders, inventory: renderInventory, prices: renderPrices, products: renderProducts, categories: renderCategories, order: renderOrder, activity: renderActivity })[tab]();
+    ({ orders: renderOrders, inventory: renderInventory, prices: renderPrices, products: renderProducts, categories: renderCategories, order: renderOrder, site: renderSite, activity: renderActivity })[tab]();
   }
 
   const thumb = (p) => p.image
@@ -736,6 +737,64 @@
   }
 
   // ---------- categories ----------
+  // ---------- Site content: edit homepage text and images ----------
+  async function renderSite() {
+    const panel = $('#adminPanel');
+    panel.innerHTML = '<p class="cart-empty">Loading\u2026</p>';
+    let data;
+    try { data = await api('GET', '/api/admin/site-content'); } catch (err) { panel.innerHTML = ''; return fail(err); }
+    const groups = [...new Set(data.fields.map((f) => f.group))];
+    const field = (f) => {
+      if (f.type === 'image') {
+        const url = data.images[f.key];
+        return `<div class="site-field" data-key="${f.key}">
+          <span class="site-label">${esc(f.label)}</span>
+          <div class="site-img">${url ? `<img src="${esc(url)}" alt="">` : '<span class="admin-muted">Using the built-in image</span>'}</div>
+          <label class="btn-small btn-ghost admin-upload">${url ? 'Replace' : 'Upload'} image
+            <input type="file" accept="image/jpeg,image/png,image/webp" data-site-upload hidden></label>
+          ${url ? '<button type="button" class="btn-small btn-ghost" data-site-reset>Use built-in image</button>' : ''}
+        </div>`;
+      }
+      const v = esc(data.texts[f.key] || '');
+      const input = f.type === 'textarea'
+        ? `<textarea data-site-text="${f.key}" rows="4" maxlength="${f.max}" placeholder="Built-in text">${v}</textarea>`
+        : `<input type="text" data-site-text="${f.key}" maxlength="${f.max}" placeholder="Built-in text" value="${v}">`;
+      return `<label class="site-field"><span class="site-label">${esc(f.label)}</span>${input}</label>`;
+    };
+    panel.innerHTML = `
+      <div class="admin-card">
+        <h2>Site content</h2>
+        <p class="admin-muted">Change the homepage text and images. Leave a text box empty to keep the built-in wording. Text changes are saved with <strong>Save text</strong>; images save as soon as you upload them.</p>
+        <form id="siteForm">
+          ${groups.map((g) => `<h3 class="site-group">${esc(g)}</h3>${data.fields.filter((f) => f.group === g).map(field).join('')}`).join('')}
+          <button type="submit" class="btn-small">Save text</button>
+        </form>
+      </div>`;
+
+    $('#siteForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const values = {};
+      panel.querySelectorAll('[data-site-text]').forEach((el) => { values[el.dataset.siteText] = el.value; });
+      try { await api('PUT', '/api/admin/site-content', { values }); toast('Saved. The homepage now shows your changes.'); } catch (err) { fail(err); }
+    });
+    panel.querySelectorAll('[data-site-upload]').forEach((input) => input.addEventListener('change', async () => {
+      const key = input.closest('.site-field').dataset.key;
+      const file = input.files[0];
+      if (!file) return;
+      try {
+        const prepared = await preparePhotos([file]);
+        if (!prepared.length) return;
+        toast('Uploading\u2026');
+        await api('POST', `/api/admin/site-image/${key}`, { data: await blobToBase64(prepared[0].blob) });
+        toast('Image updated.');
+        renderSite();
+      } catch (err) { if (err.message !== 'cancelled') fail(err); }
+    }));
+    panel.querySelectorAll('[data-site-reset]').forEach((b) => b.addEventListener('click', async () => {
+      try { await api('DELETE', `/api/admin/site-image/${b.closest('.site-field').dataset.key}`); toast('Back to the built-in image.'); renderSite(); } catch (err) { fail(err); }
+    }));
+  }
+
   function renderCategories() {
     $('#adminPanel').innerHTML = `
       <div class="admin-card">

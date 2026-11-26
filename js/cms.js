@@ -1,0 +1,23 @@
+// Applies text and images edited in /admin → Site content on top of the
+// built-in defaults in the page. If the request fails the page just keeps its defaults.
+(async function ffCms() {
+  let data;
+  try {
+    const res = await fetch('/api/site-content', { credentials: 'same-origin' });
+    if (!res.ok) return;
+    data = await res.json();
+  } catch (e) { return; }
+  const t = data.texts || {}, img = data.images || {};
+  document.querySelectorAll('[data-cms]').forEach((el) => { const v = t[el.dataset.cms]; if (v) el.textContent = v; });
+  document.querySelectorAll('[data-cms-img]').forEach((el) => { const v = img[el.dataset.cmsImg]; if (v) el.src = v; });
+  document.querySelectorAll('[data-cms-bg]').forEach((el) => {
+    const v = img[el.dataset.cmsBg];
+    if (v) el.style.background = `center / cover no-repeat url("${v}")`;
+  });
+  document.querySelectorAll('[data-cms-mailto]').forEach((el) => { const v = t[el.dataset.cmsMailto]; if (v) el.href = 'mailto:' + v; });
+  const handle = (t.contact_instagram || '').replace(/^@/, '').replace(/[^A-Za-z0-9._]/g, '');
+  if (handle) {
+    document.querySelectorAll('[data-cms-instagram]').forEach((el) => { el.href = 'https://instagram.com/' + handle; });
+    document.querySelectorAll('[data-cms-handle]').forEach((el) => { el.textContent = '@' + handle; });
+  }
+})();

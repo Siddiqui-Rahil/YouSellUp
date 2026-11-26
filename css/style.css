@@ -686,3 +686,11 @@ a.group-option:hover{border-color:var(--rust);}
 .admin-cat-addr input{width:150px;}
 .admin-cat-fields .admin-check{display:flex; align-items:center; gap:6px; font-size:0.85rem;}
 .admin-cat-fields .admin-check input{width:auto;}
+
+/* Admin → Site content */
+.site-group{font-size:1rem; margin:22px 0 10px; padding-bottom:6px; border-bottom:1px solid var(--line);}
+.site-field{display:block; margin-bottom:14px;}
+.site-label{display:block; font-size:0.75rem; letter-spacing:1px; text-transform:uppercase; color:#8a8074; margin-bottom:6px;}
+.site-field input[type=text],.site-field textarea{width:100%; max-width:640px; padding:10px 12px; border:1px solid var(--line); font:0.9rem Poppins,sans-serif;}
+.site-img{margin-bottom:8px;}
+.site-img img{max-width:220px; max-height:140px; border:1px solid var(--line); display:block;}
