@@ -160,6 +160,16 @@ async function main() {
   // items + this). Orders placed before delivery charges existed have 0.
   await sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS shipping NUMERIC(10,2) NOT NULL DEFAULT 0`;
 
+  await sql`
+    CREATE TABLE IF NOT EXISTS inventory (
+      product_id TEXT PRIMARY KEY,
+      product_name TEXT NOT NULL,
+      product_slug TEXT NOT NULL,
+      quantity INTEGER NOT NULL DEFAULT 0 CHECK (quantity >= 0),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+  `;
+
   // Stock held for payments that are still in progress. Available stock is
   // quantity - reserved; quantity only drops once the payment completes.
   await sql`ALTER TABLE inventory ADD COLUMN IF NOT EXISTS reserved INTEGER NOT NULL DEFAULT 0`;
@@ -171,15 +181,6 @@ async function main() {
     END $$;
   `;
 
-  await sql`
-    CREATE TABLE IF NOT EXISTS inventory (
-      product_id TEXT PRIMARY KEY,
-      product_name TEXT NOT NULL,
-      product_slug TEXT NOT NULL,
-      quantity INTEGER NOT NULL DEFAULT 0 CHECK (quantity >= 0),
-      updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
-    );
-  `;
 
   // ---- Admin portal / data-driven catalog ----
   await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS is_admin BOOLEAN NOT NULL DEFAULT false`;
