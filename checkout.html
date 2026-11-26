@@ -195,6 +195,7 @@
 
         // 2. The buyer pays in Razorpay's window.
         let finished = false;
+        const openedAt = Date.now();
         const rzp = new Razorpay({
           key: data.key_id,
           amount: data.amount,
@@ -203,7 +204,8 @@
           description: 'Your Fresh Fusion order',
           order_id: data.order_id,
           prefill: data.prefill,
-          theme: { color: '#a8532b' },
+          theme: { color: '#7d5fbf' },
+          timeout: 300, // seconds: the payment window closes after 5 minutes
           handler: async (response) => {
             // 3. Razorpay's signature is checked on the server before the order counts as paid.
             finished = true;
@@ -230,7 +232,9 @@
             ondismiss: () => {
               if (finished) return;
               resetBtn();
-              fail('Payment cancelled. Your cart is still here whenever you are ready.');
+              fail(Date.now() - openedAt >= 295000
+                ? 'The 5-minute payment window has ended and your items were released. Your cart is still here \u2014 press Pay to try again.'
+                : 'Payment cancelled. Your cart is still here whenever you are ready.');
               post('/api/cancel-payment').catch(() => {}); // frees the held stock
             }
           }

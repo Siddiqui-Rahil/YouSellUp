@@ -948,6 +948,16 @@ app.post('/api/create-order', checkoutLimiter, requireCsrf, ah(async (req, res) 
   }
   await sweepStale();
 
+  // Stop one visitor holding all the stock with a pile of unpaid checkouts.
+  const ip = String(req.ip || '').slice(0, 64);
+  const open = (await query(
+    `SELECT count(*)::int AS n FROM orders WHERE ip = $1 AND status = 'awaiting_payment'
+       AND created_at > now() - make_interval(mins => $2)`, [ip, PAYMENT_HOLD_MINUTES]
+  )).rows[0].n;
+  if (open >= 3) {
+    return res.status(429).json({ error: 'You have several unpaid checkouts open. Please finish or wait a few minutes, then try again.' });
+  }
+
   let rzOrder;
   try {
     rzOrder = await rz.orders.create({
@@ -969,9 +979,9 @@ app.post('/api/create-order', checkoutLimiter, requireCsrf, ah(async (req, res) 
     order = await transaction(async (tx) => {
       await reserveStock(tx, items);
       const { rows } = await tx`
-        INSERT INTO orders (user_id, guest_name, guest_email, phone, items, total, shipping, address, status, razorpay_order_id)
+        INSERT INTO orders (user_id, guest_name, guest_email, phone, items, total, shipping, address, status, razorpay_order_id, ip)
         VALUES (${user ? user.id : null}, ${user ? null : contact.name}, ${user ? null : contact.email},
-                ${phone}, ${JSON.stringify(items)}, ${total}, ${shipping}, ${shippingAddress}, 'awaiting_payment', ${rzOrder.id})
+                ${phone}, ${JSON.stringify(items)}, ${total}, ${shipping}, ${shippingAddress}, 'awaiting_payment', ${rzOrder.id}, ${ip})
         RETURNING id
       `;
       return rows[0];

@@ -110,6 +110,8 @@ async function main() {
   await sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS razorpay_payment_id TEXT`;
   await sql`CREATE UNIQUE INDEX IF NOT EXISTS orders_razorpay_order_id_key ON orders (razorpay_order_id)`;
   await sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS razorpay_signature TEXT`;
+  // Buyer's address, used to cap unpaid checkouts per visitor (stock hoarding).
+  await sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS ip TEXT`;
   await sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS paid_at TIMESTAMPTZ`;
 
   // Fulfilment, set from the Orders tab in /admin. Kept separate from `status`
