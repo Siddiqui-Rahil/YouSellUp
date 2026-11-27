@@ -15,7 +15,7 @@ const rateLimit = require('express-rate-limit');
 const { sql, query, transaction } = require('./_lib/db');
 const PgSessionStore = require('./_lib/pgSessionStore');
 const { getProduct, getProducts, getProductBySlug, listCatalog, listAll } = require('./_lib/catalog');
-const { sendOrderConfirmation } = require('./_lib/email');
+const { sendOrderConfirmation, sendShippedEmail } = require('./_lib/email');
 const { checkPincode } = require('./_lib/delhivery');
 const { FIELDS: CMS_FIELDS, BY_KEY: CMS_BY_KEY } = require('./_lib/cms');
 const { shippingForStateCode, getShippingCharges, saveShippingCharges, MAX_CHARGE } = require('./_lib/shipping');
@@ -1279,10 +1279,16 @@ app.post('/api/admin/orders/:id/fulfill', requireAdmin, requireCsrf, ah(async (r
   const { rows } = await query(
     `UPDATE orders SET fulfilled = true, fulfilled_at = now(), fulfilled_by = $2, courier = $3,
             tracking_number = $4, fulfillment_note = $5
-     WHERE id = $1 AND status = 'paid' AND NOT fulfilled RETURNING id`,
+     WHERE id = $1 AND status = 'paid' AND NOT fulfilled RETURNING *`,
     [id, req.admin.email, courier, tracking, note]
   );
   if (!rows[0]) return res.status(409).json({ error: 'This order is not paid, or is already fulfilled.' });
+  // Only the first (successful) call reaches here, so the customer is emailed once.
+  const o = rows[0];
+  try {
+    const contact = o.user_id ? await findUserById(o.user_id) : { name: o.guest_name, email: o.guest_email };
+    await sendShippedEmail(contact, o, { courier, trackingNumber: tracking, note });
+  } catch (err) { console.error('Shipped email failed:', err.message); }
   res.json({ ok: true });
 }));
 

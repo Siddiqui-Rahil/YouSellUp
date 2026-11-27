@@ -54,6 +54,30 @@ function buildOrderEmail(user, order) {
   return { subject: `Your Fresh Fusion order #${order.id} is confirmed`, html, text };
 }
 
+function buildShippedEmail(user, order, shipment) {
+  const courier = shipment.courier || '';
+  const tracking = shipment.trackingNumber || '';
+  const html = `
+  <div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;color:#2b2622">
+    <h1 style="font-size:22px;margin-bottom:4px">Your order is on its way, ${esc(user.name)}!</h1>
+    <p style="color:#8a8074;margin-top:0">Order #${esc(order.id)} has been shipped.</p>
+    ${courier || tracking ? `<p style="font-size:14px">${courier ? `Courier: <strong>${esc(courier)}</strong><br>` : ''}${tracking ? `Tracking number: <strong>${esc(tracking)}</strong>` : ''}</p>` : ''}
+    ${shipment.note ? `<p style="font-size:14px;white-space:pre-line">${esc(shipment.note)}</p>` : ''}
+    <h2 style="font-size:15px;margin-bottom:4px">Delivering to</h2>
+    <p style="font-size:14px;white-space:pre-line;margin-top:0">${esc(order.address)}</p>
+    <p style="font-size:12px;color:#a39a8d">Fresh Fusion</p>
+  </div>`;
+  const text = [
+    `Your order is on its way, ${user.name}!`,
+    `Order #${order.id} has been shipped.`,
+    ...(courier ? [`Courier: ${courier}`] : []),
+    ...(tracking ? [`Tracking number: ${tracking}`] : []),
+    ...(shipment.note ? ['', shipment.note] : []),
+    '', 'Delivering to:', order.address
+  ].join('\n');
+  return { subject: `Your Fresh Fusion order #${order.id} has shipped`, html, text };
+}
+
 let transport;
 function getTransport() {
   if (!transport) {
@@ -71,13 +95,21 @@ function getTransport() {
 
 // Never throws: an email problem must not fail an order that's already placed.
 async function sendOrderConfirmation(user, order) {
-  if (!user.email) return false; // guest checkout without an email
+  return deliver(user, () => buildOrderEmail(user, order));
+}
+
+async function sendShippedEmail(user, order, shipment) {
+  return deliver(user, () => buildShippedEmail(user, order, shipment));
+}
+
+async function deliver(user, build) {
+  if (!user || !user.email) return false; // guest checkout without an email
   if (!process.env.SMTP_USER || !process.env.SMTP_PASS || !process.env.EMAIL_FROM) {
     console.warn('SMTP_USER / SMTP_PASS / EMAIL_FROM not set — skipping order confirmation email.');
     return false;
   }
   try {
-    const { subject, html, text } = buildOrderEmail(user, order);
+    const { subject, html, text } = build();
     await getTransport().sendMail({ from: process.env.EMAIL_FROM, to: user.email, subject, html, text });
     return true;
   } catch (err) {
@@ -86,4 +118,4 @@ async function sendOrderConfirmation(user, order) {
   }
 }
 
-module.exports = { sendOrderConfirmation, buildOrderEmail };
+module.exports = { sendOrderConfirmation, sendShippedEmail, buildOrderEmail };
