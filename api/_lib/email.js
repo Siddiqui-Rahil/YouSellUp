@@ -1,11 +1,11 @@
-// Order confirmation emails via Resend's REST API (no SDK needed).
-// Env vars:
-//   RESEND_API_KEY  — from resend.com → API Keys. If unset, emails are skipped.
-//   EMAIL_FROM      — e.g. "Fresh Fusion <orders@yourdomain.com>". Must be on a domain
-//                     verified in Resend; the default sandbox sender
-//                     (onboarding@resend.dev) can only email your own Resend
-//                     account address.
-const { request } = require('./http');
+// Order confirmation emails over SMTP (Brevo's free relay, or any SMTP server).
+// Env vars (set in Vercel → Settings → Environment Variables):
+//   SMTP_USER  — the SMTP login shown in Brevo → SMTP & API → SMTP (looks like xxxx@smtp-brevo.com)
+//   SMTP_PASS  — the SMTP key from the same page (starts with xsmtpsib-)
+//   EMAIL_FROM — e.g. "Fresh Fusion <you@example.com>"; the address must be a verified sender in Brevo
+//   SMTP_HOST / SMTP_PORT — optional; default smtp-relay.brevo.com / 587
+// If SMTP_USER or SMTP_PASS is unset, emails are skipped.
+const nodemailer = require('nodemailer');
 
 const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -54,30 +54,31 @@ function buildOrderEmail(user, order) {
   return { subject: `Your Fresh Fusion order #${order.id} is confirmed`, html, text };
 }
 
+let transport;
+function getTransport() {
+  if (!transport) {
+    transport = nodemailer.createTransport({
+      host: process.env.SMTP_HOST || 'smtp-relay.brevo.com',
+      port: Number(process.env.SMTP_PORT) || 587,
+      secure: false, // STARTTLS on 587
+      requireTLS: true,
+      auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
+      connectionTimeout: 8000, greetingTimeout: 8000, socketTimeout: 10000
+    });
+  }
+  return transport;
+}
+
 // Never throws: an email problem must not fail an order that's already placed.
 async function sendOrderConfirmation(user, order) {
   if (!user.email) return false; // guest checkout without an email
-  const key = process.env.RESEND_API_KEY;
-  if (!key) {
-    console.warn('RESEND_API_KEY not set — skipping order confirmation email.');
+  if (!process.env.SMTP_USER || !process.env.SMTP_PASS || !process.env.EMAIL_FROM) {
+    console.warn('SMTP_USER / SMTP_PASS / EMAIL_FROM not set — skipping order confirmation email.');
     return false;
   }
   try {
     const { subject, html, text } = buildOrderEmail(user, order);
-    const res = await request('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        from: process.env.EMAIL_FROM || 'Fresh Fusion <onboarding@resend.dev>',
-        to: [user.email],
-        subject, html, text
-      }),
-      timeoutMs: 8000
-    });
-    if (!res.ok) {
-      console.error('Resend rejected the email:', res.status, res.text);
-      return false;
-    }
+    await getTransport().sendMail({ from: process.env.EMAIL_FROM, to: user.email, subject, html, text });
     return true;
   } catch (err) {
     console.error('Could not send order confirmation email:', err.message);
