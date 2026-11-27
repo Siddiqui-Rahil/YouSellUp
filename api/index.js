@@ -151,6 +151,14 @@ async function findUserByEmail(email) {
   return rows[0] || null;
 }
 
+// Who to email about an order: the address given at checkout (if any),
+// under the customer's name.
+async function orderContact(order) {
+  if (!order.user_id) return { name: order.guest_name, email: order.guest_email };
+  const u = await findUserById(order.user_id);
+  return { name: u ? u.name : '', email: order.guest_email || null };
+}
+
 async function findUserById(id) {
   const { rows } = await sql`SELECT id, name, email, address, cart, is_admin, created_at FROM users WHERE id = ${id}`;
   return rows[0] || null;
@@ -620,15 +628,14 @@ async function prepareCheckout(req) {
 
   // Who the order is for.
   let contact;
-  if (user) {
-    contact = { name: user.name, email: user.email };
-  } else {
+  {
     const g = guest && typeof guest === 'object' ? guest : {};
-    const name = typeof g.name === 'string' ? g.name.trim() : '';
+    const name = user ? user.name : (typeof g.name === 'string' ? g.name.trim() : '');
     const email = typeof g.email === 'string' ? g.email.toLowerCase().trim() : '';
     if (!name || name.length > 100) return fail(400, { error: 'Please enter your name.' });
-    // Email is optional for guests; if given it must be valid (the order
-    // confirmation is sent there).
+    // Email is optional for everyone; if given it must be valid (order and
+    // shipping emails go there). A logged-in customer may use a different
+    // address for one order; leaving it blank means no emails for that order.
     if (email && (!EMAIL_RE.test(email) || email.length > 254)) {
       return fail(400, { error: 'Please enter a valid email address, or leave it blank.' });
     }
@@ -864,9 +871,7 @@ async function applyPayment(order, paymentId, info = {}) {
 
   await recordPayment(order, paymentId, info, 'paid');
   if (justPaid) {
-    const contact = order.user_id
-      ? await findUserById(order.user_id)
-      : { name: order.guest_name, email: order.guest_email };
+    const contact = await orderContact(order);
     // Awaited on purpose: a serverless function can be frozen once it responds.
     await sendOrderConfirmation(contact, order);
   }
@@ -980,7 +985,7 @@ app.post('/api/create-order', checkoutLimiter, requireCsrf, ah(async (req, res) 
       await reserveStock(tx, items);
       const { rows } = await tx`
         INSERT INTO orders (user_id, guest_name, guest_email, phone, items, total, shipping, address, status, razorpay_order_id, ip)
-        VALUES (${user ? user.id : null}, ${user ? null : contact.name}, ${user ? null : contact.email},
+        VALUES (${user ? user.id : null}, ${user ? null : contact.name}, ${contact.email},
                 ${phone}, ${JSON.stringify(items)}, ${total}, ${shipping}, ${shippingAddress}, 'awaiting_payment', ${rzOrder.id}, ${ip})
         RETURNING id
       `;
@@ -1225,7 +1230,7 @@ async function photosByProduct() {
 const ORDER_COLUMNS = `
   o.id, o.items, o.total, o.shipping, o.address, o.phone, o.status, o.created_at, o.paid_at,
   o.razorpay_payment_id, o.fulfilled, o.fulfilled_at, o.fulfilled_by, o.courier, o.tracking_number,
-  o.fulfillment_note, COALESCE(u.name, o.guest_name) AS customer_name, COALESCE(u.email, o.guest_email) AS customer_email`;
+  o.fulfillment_note, COALESCE(u.name, o.guest_name) AS customer_name, COALESCE(o.guest_email, u.email) AS customer_email`;
 
 function adminOrder(r) {
   return {
@@ -1286,7 +1291,7 @@ app.post('/api/admin/orders/:id/fulfill', requireAdmin, requireCsrf, ah(async (r
   // Only the first (successful) call reaches here, so the customer is emailed once.
   const o = rows[0];
   try {
-    const contact = o.user_id ? await findUserById(o.user_id) : { name: o.guest_name, email: o.guest_email };
+    const contact = await orderContact(o);
     await sendShippedEmail(contact, o, { courier, trackingNumber: tracking, note });
   } catch (err) { console.error('Shipped email failed:', err.message); }
   res.json({ ok: true });
