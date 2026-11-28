@@ -695,3 +695,6 @@ a.group-option:hover{border-color:var(--rust);}
 .site-img{margin-bottom:8px;}
 .site-img img{max-width:220px; max-height:140px; border:1px solid var(--line); display:block;}
 .site-field input[type=number]{width:100%; max-width:240px; padding:10px 12px; border:1px solid var(--line); font:0.9rem Poppins,sans-serif;}
+
+/* Size tag (e.g. "100 ml") on product cards and pages */
+.size-tag{display:inline-block;margin:0 0 8px;padding:2px 10px;border:1px solid var(--rust,#7b5ebd);border-radius:999px;font-size:12px;letter-spacing:.04em;color:var(--rust,#7b5ebd);background:transparent;}

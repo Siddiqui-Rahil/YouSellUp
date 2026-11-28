@@ -464,7 +464,7 @@ app.get('/api/serviceability/:pincode', lightLimiter, ah(async (req, res) => {
 const publicProduct = (p) => ({
   sku: p.sku, slug: p.slug, name: p.name, price: p.price, description: p.description,
   categories: p.categories.filter((c) => c.active).map((c) => ({ name: c.name, slug: c.slug })),
-  colour: p.colour, group: p.group, image: p.image,
+  colour: p.colour, size: p.size, group: p.group, image: p.image,
   inStock: p.available > 0
 });
 
@@ -1383,6 +1383,7 @@ function productFields(body, { partial }) {
   for (const [key, col, max, label] of [
     ['description', 'description', 2000, 'Description'],
     ['colour', 'colour', 60, 'Colour'],
+    ['size', 'size', 40, 'Size'],
     ['group', 'product_group', 60, 'Group']
   ]) {
     if (body[key] !== undefined) {
@@ -1563,9 +1564,9 @@ app.post('/api/admin/products', requireAdmin, requireCsrf, ah(async (req, res) =
       `).rows[0].n;
       const sku = 'Fresh Fusion-' + String(next).padStart(3, '0');
       const { rows } = await tx`
-        INSERT INTO products (product_name, slug, sku, link, colour, product_group, price, description, active, sort_order)
+        INSERT INTO products (product_name, slug, sku, link, colour, size, product_group, price, description, active, sort_order)
         VALUES (${f.product_name}, ${slug}, ${sku}, ${'/products/' + slug + '.html'},
-                ${f.colour || null}, ${f.product_group || null}, ${f.price}, ${f.description || ''}, ${f.active !== false},
+                ${f.colour || null}, ${f.size || null}, ${f.product_group || null}, ${f.price}, ${f.description || ''}, ${f.active !== false},
                 (SELECT COALESCE(MIN(sort_order), 1) - 1 FROM products))
         RETURNING id, sku, slug
       `;

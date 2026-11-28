@@ -504,6 +504,7 @@
             <label>Name<input type="text" data-f="name" maxlength="120" value="${esc(p.name)}"></label>
             <label>Price (₹)<input type="number" data-f="price" min="0.01" step="0.01" value="${p.price == null ? '' : p.price}"></label>
             <label>Colour<input type="text" data-f="colour" maxlength="60" value="${esc(p.colour || '')}"></label>
+            <label>Size tag <span class="admin-muted">(e.g. 100 ml, 200 GM)</span><input type="text" data-f="size" maxlength="40" value="${esc(p.size || '')}"></label>
             <label>Group <span class="admin-muted">(e.g. Lip Tints)</span><input type="text" data-f="group" maxlength="60" value="${esc(p.group || '')}"></label>
             <label class="admin-check"><input type="checkbox" data-f="active" ${p.active ? 'checked' : ''}> Visible in the shop</label>
             ${categoryPicker((p.categories || []).map((c) => c.id))}
@@ -536,6 +537,7 @@
             <label>Price (₹) *<input type="number" id="nPrice" min="0.01" step="0.01" required></label>
             <label>Starting stock<input type="number" id="nQty" min="0" step="1" value="1"></label>
             <label>Colour<input type="text" id="nColour" maxlength="60"></label>
+            <label>Size tag <span class="admin-muted">(e.g. 100 ml, 200 GM)</span><input type="text" id="nSize" maxlength="40"></label>
             <label>Group <span class="admin-muted">(e.g. Lip Tints)</span><input type="text" id="nGroup" maxlength="60"></label>
             ${categoryPicker([])}
             <label class="admin-wide">Description<textarea id="nDesc" rows="3" maxlength="2000"></textarea></label>
@@ -626,7 +628,7 @@
       try {
         const { product } = await api('POST', '/api/admin/products', {
           name: $('#nName').value, price: $('#nPrice').value, quantity: $('#nQty').value || '0',
-          category_ids: pickedCategories($('#newForm')), colour: $('#nColour').value, group: $('#nGroup').value,
+          category_ids: pickedCategories($('#newForm')), colour: $('#nColour').value, size: $('#nSize').value, group: $('#nGroup').value,
           description: $('#nDesc').value
         });
         if (pending.length) await uploadPrepared(product.id, pending);
@@ -715,7 +717,7 @@
         try {
           const r = await api('PUT', `/api/admin/products/${id}`, {
             name: get('name').value, price: get('price').value, category_ids: pickedCategories(card),
-            colour: get('colour').value, group: get('group').value, description: get('description').value,
+            colour: get('colour').value, size: get('size').value, group: get('group').value, description: get('description').value,
             active: get('active').checked, slug: get('slug').value
           });
           await refreshProduct(id);

@@ -188,6 +188,7 @@ async function main() {
   await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS is_admin BOOLEAN NOT NULL DEFAULT false`;
 
   // The storefront reads everything about a product from here.
+  await sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS size TEXT`;
   await sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS price NUMERIC(10,2)`;
   await sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS description TEXT`;
   await sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS active BOOLEAN NOT NULL DEFAULT true`;

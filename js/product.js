@@ -58,6 +58,7 @@
       </div>
       <div class="pdp-info">
         <h1>${name}</h1>
+        ${p.size ? `<span class="size-tag">${ffEscapeHtml(p.size)}</span>` : ''}
         <div class="pdp-price${p.inStock ? ' available' : ''}">${price}</div>
         ${(p.categories || []).length ? `<p class="pdp-cats">${p.categories.map((c) =>
           `<a href="/?category=${encodeURIComponent(c.slug)}#collection">${ffEscapeHtml(c.name)}</a>`).join('')}</p>` : ''}

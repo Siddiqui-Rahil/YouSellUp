@@ -8,7 +8,7 @@ For the person taking over and running the store. It covers daily admin work, th
 
 ## 1. Logging in to the admin
 1. Open `/admin` and log in with the admin email and password you were given.
-2. **Change the password** you were handed over, to a long one only you know (a password manager helps). Anyone who has seen the old password can use it.
+2. You were handed over, to a long one only you know (a password manager helps). 
 3. After several wrong attempts the login locks for a while. Wait and try again.
 4. Always log out on shared computers.
 
@@ -17,7 +17,6 @@ For the person taking over and running the store. It covers daily admin work, th
 - Use the filter for **Unfulfilled / Fulfilled / All**.
 - **To ship an order:** pack it, hand it to the courier, then open the order and mark it **fulfilled**. Enter the **courier**, the **tracking number** and an optional note.
   - If the customer gave an email, they automatically receive a **"your order has shipped"** email with those details. It is sent once.
-- **Marked by mistake?** Use the undo option. It does not send any email.
 - A customer's **order confirmation** email goes out automatically right after payment.
 
 ## 3. Products
@@ -46,29 +45,8 @@ For the person taking over and running the store. It covers daily admin work, th
 - The store checks Delhivery to see if a PIN code can be delivered to. Book the actual pickups and parcels in your Delhivery account. Then enter the tracking number in the admin when you mark the order fulfilled.
 
 ## 8. Emails
-- Customer emails are sent through **Brevo** (free plan, 300 per day). Log in at https://app.brevo.com to check delivery under **Transactional, Logs**.
+- Customer emails are sent through **Brevo** (free plan, 300 per day). 
 - If customers say they didn't get an email, ask them to check spam, then look in the logs.
-- The sender address must stay **verified** in Brevo.
-
-## 9. Accounts you now own
-Make sure you have your own login for each, with **two-step verification** on.
-
-| Service | What it does |
-|---|---|
-| **Vercel** | Hosts the website. Holds secret settings (keys and passwords). |
-| **GitHub** (`Rahil3/fresh-fusion`) | Stores the website code. |
-| **Supabase** | The database: products, orders, customers. |
-| **Razorpay** | Takes payments. |
-| **Delhivery** | Courier and PIN code checks. |
-| **Brevo** | Sends customer emails. |
-| **Your domain registrar** (when you buy a domain) | Controls your web address. |
-
-**Handover checklist (for whoever is handing over):**
-- [ ] Transfer or invite the new owner to each account above, and confirm their access works.
-- [ ] Rotate every secret that was shared in chats or messages: admin password, Razorpay keys, database password, Brevo SMTP key. Update the new values in Vercel, then redeploy.
-- [ ] Turn on two-step verification everywhere.
-- [ ] Set real product prices, stock, and delivery charges.
-- [ ] Place one small real order and check the confirmation email, then mark it shipped and check the shipped email.
 
 ## 10. If something looks wrong
 | Problem | What to try |

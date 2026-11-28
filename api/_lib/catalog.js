@@ -28,6 +28,7 @@ function shape(r) {
     category: r.category, // legacy text copy of the category names
     categories: r.categories, // [{ id, name, slug, active }] — a product can be in several
     colour: r.colour,
+    size: r.size,
     group: r.product_group,
     active: r.active,
     image: r.image,

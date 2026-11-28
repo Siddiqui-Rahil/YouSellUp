@@ -78,6 +78,7 @@
         <div class="product-img">${badge}${img}</div>
         <div class="product-info">
           <h3>${name}</h3>
+          ${p.size ? `<span class="size-tag">${ffEscapeHtml(p.size)}</span>` : ''}
           <div class="product-price${p.inStock ? ' available' : ''}">${rupees(p.price)}</div>
         </div>
       </a>
