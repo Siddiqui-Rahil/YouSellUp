@@ -18,21 +18,19 @@ async function ffProductGroup() {
   }
   if (!data.group || data.items.length < 2) return;
 
+  // Each variant is its own page; its tag (e.g. "200 ml") is what tells them apart.
   const options = data.items.map((item) => {
     const current = item.slug === slug;
-    // item.image is already a site path ("/media/…" or "/api/images/…"); don't add another slash.
-    const img = item.image ? '<img src="' + ffEscapeHtml(encodeURI(item.image)) + '" alt="">' : '';
-    // Each variant is its own product; its size tag (else colour, else name) tells them apart.
     const label = ffEscapeHtml(item.size || item.colour || item.name);
-    const inner = img + '<span>' + label + (item.inStock ? '' : ' <small>Sold out</small>') + '</span>';
+    const inner = label + (item.inStock ? '' : ' <small>Sold out</small>');
     return current
-      ? '<span class="group-option current" aria-current="page" title="' + ffEscapeHtml(item.name) + '">' + inner + '</span>'
-      : '<a class="group-option" href="' + ffEscapeHtml(item.link) + '" title="' + ffEscapeHtml(item.name) + '">' + inner + '</a>';
+      ? '<span class="tag-option current" aria-current="page">' + inner + '</span>'
+      : '<a class="tag-option' + (item.inStock ? '' : ' sold-out') + '" href="' + ffEscapeHtml(item.link) + '" title="' + ffEscapeHtml(item.name) + '">' + inner + '</a>';
   }).join('');
 
   const box = document.createElement('div');
   box.className = 'pdp-group';
-  box.innerHTML = '<h2>Other options \u2014 ' + ffEscapeHtml(data.group) + '</h2><div class="group-options">' + options + '</div>';
+  box.innerHTML = '<h2>Options</h2><div class="tag-options">' + options + '</div>';
   const buy = info.querySelector('.pdp-buy-actions');
   info.insertBefore(box, buy || null);
 }

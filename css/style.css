@@ -706,3 +706,12 @@ a.variant-chip:hover{border-color:var(--rust);color:var(--rust);}
 .variant-chip.current{border-color:var(--rust);color:var(--rust);font-weight:600;}
 .variant-chip.sold-out{text-decoration:line-through;opacity:.55;}
 .group-option small{font-size:.7rem;color:#a33;}
+
+/* Variant tags on the product page (js/group.js) */
+.tag-options{display:flex;flex-wrap:wrap;gap:10px;}
+.tag-option{padding:9px 18px;border:1px solid var(--line,#ddd);background:#fff;font:0.85rem Poppins,sans-serif;color:#2b2622;text-decoration:none;}
+a.tag-option:hover{border-color:var(--rust);color:var(--rust);}
+.tag-option.current{border-color:var(--rust);box-shadow:0 0 0 1px var(--rust);font-weight:600;color:var(--rust);}
+.tag-option.sold-out{opacity:.6;text-decoration:line-through;}
+.tag-option small{font-size:.7rem;color:#a33;text-decoration:none;display:inline-block;margin-left:4px;}
+.admin-variant-new{margin:12px 0;padding:12px;border:1px dashed var(--line,#ddd);}

@@ -1562,7 +1562,7 @@ app.post('/api/admin/products', requireAdmin, requireCsrf, ah(async (req, res) =
   try {
     created = await transaction(async (tx) => {
       const next = (await tx`
-        SELECT COALESCE(MAX(SUBSTRING(sku FROM 6)::int), 0) + 1 AS n FROM products WHERE sku ~ '^Fresh Fusion-[0-9]+$'
+        SELECT COALESCE(MAX(substring(sku from '([0-9]+)$')::int), 0) + 1 AS n FROM products WHERE sku ~ '^Fresh Fusion-[0-9]+$'
       `).rows[0].n;
       const sku = 'Fresh Fusion-' + String(next).padStart(3, '0');
       const { rows } = await tx`
@@ -1591,6 +1591,68 @@ app.post('/api/admin/products', requireAdmin, requireCsrf, ah(async (req, res) =
     throw err;
   }
   res.json({ product: { id: Number(created.id), sku: created.sku, slug: created.slug } }); // new products start at the top of the shop
+}));
+
+// Create a variant of a product: a copy (photos, description, price, categories …) that differs
+// only by title and tag. Variants are linked through the Group (set on both if there was none),
+// and the tag is what tells them apart on the product page.
+app.post('/api/admin/products/:id/variant', requireAdmin, requireCsrf, ah(async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  if (Number.isNaN(id)) return bad(res, 'Unknown product.');
+  const body = req.body || {};
+  const name = textField(body.name, 120);
+  const tag = textField(body.size, 40);
+  if (!name) return bad(res, 'Please enter a title (up to 120 characters).');
+  if (!tag) return bad(res, 'Please enter a tag for this variant, e.g. "200 ml".');
+  const quantity = body.quantity === undefined || body.quantity === '' ? 0 : intField(body.quantity, 0, 1000000);
+  if (quantity === undefined) return bad(res, 'Starting stock must be a whole number, 0 or more.');
+
+  const slug = await uniqueSlug(name);
+  let created;
+  try {
+    created = await transaction(async (tx) => {
+      const src = (await tx`SELECT * FROM products WHERE id = ${id} FOR UPDATE`).rows[0];
+      if (!src) { const e = new Error('none'); e.notFound = true; throw e; }
+      if (!src.size || !src.size.trim()) {
+        const e = new Error('notag');
+        e.userError = `Give "${src.product_name}" its own tag first (e.g. 100 ml) and save, so shoppers can tell it apart from its variants.`;
+        throw e;
+      }
+      const group = src.product_group || src.product_name;
+      // Tags must tell the variants apart, including the original's.
+      const clash = (await tx`
+        SELECT 1 FROM products WHERE (product_group = ${group} OR id = ${id}) AND lower(trim(size)) = lower(${tag})`).rows[0];
+      if (clash) { const e = new Error('dup'); e.userError = `Another variant of this product already has the tag "${tag}".`; throw e; }
+
+      const next = (await tx`
+        SELECT COALESCE(MAX(substring(sku from '([0-9]+)$')::int), 0) + 1 AS n FROM products WHERE sku ~ '^Fresh Fusion-[0-9]+$'
+      `).rows[0].n;
+      const sku = 'Fresh Fusion-' + String(next).padStart(3, '0');
+      if (!src.product_group) await tx`UPDATE products SET product_group = ${group} WHERE id = ${id}`;
+      const { rows } = await tx`
+        INSERT INTO products (product_name, slug, sku, link, colour, size, product_group, price, description, active, sort_order)
+        VALUES (${name}, ${slug}, ${sku}, ${'/products/' + slug + '.html'}, ${src.colour}, ${tag}, ${group},
+                ${src.price}, ${src.description || ''}, ${src.active}, ${src.sort_order == null ? null : src.sort_order})
+        RETURNING id, sku, slug, size`;
+      const newId = rows[0].id;
+      await tx`INSERT INTO inventory (product_id, product_name, product_slug, quantity) VALUES (${sku}, ${name}, ${slug}, ${quantity})`;
+      if (quantity > 0) {
+        await tx`INSERT INTO inventory_log (product_id, change, quantity_after, note, admin_email)
+                 VALUES (${sku}, ${quantity}, ${quantity}, 'Starting stock', ${req.admin.email})`;
+      }
+      await tx`INSERT INTO product_categories (product_id, category_id) SELECT ${newId}, category_id FROM product_categories WHERE product_id = ${id}`;
+      await tx`UPDATE products SET category = ${src.category} WHERE id = ${newId}`;
+      await tx`INSERT INTO product_images (product_id, url, data, content_type, position)
+               SELECT ${newId}, url, data, content_type, position FROM product_images WHERE product_id = ${id} ORDER BY position, id`;
+      return rows[0];
+    });
+  } catch (err) {
+    if (err.notFound) return res.status(404).json({ error: 'Product not found.' });
+    if (err.userError) return bad(res, err.userError);
+    if (err.code === '23505') return res.status(409).json({ error: 'Another product was just added — please try again.' });
+    throw err;
+  }
+  res.json({ product: { id: Number(created.id), sku: created.sku, slug: created.slug, size: created.size } });
 }));
 
 app.put('/api/admin/products/:id', requireAdmin, requireCsrf, ah(async (req, res) => {

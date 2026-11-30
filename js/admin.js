@@ -517,9 +517,16 @@
             </label>
             <label class="admin-wide">Description<textarea data-f="description" rows="3" maxlength="2000">${esc(p.description)}</textarea></label>
           </div>
+          <div class="admin-variant-new admin-form-grid" hidden>
+            <p class="admin-wide admin-muted">A variant is a copy of this product (photos, description, price, categories) that differs only by <strong>title</strong> and <strong>tag</strong>. Its tag appears on the product page next to the other variants' tags. It gets its own stock and page.</p>
+            <label>Title<input type="text" data-nv="name" maxlength="120" value="${esc(p.name)}"></label>
+            <label>Tag * <span class="admin-muted">(e.g. 200 ml)</span><input type="text" data-nv="tag" maxlength="40"></label>
+            <label>Starting stock<input type="number" data-nv="qty" min="0" step="1" value="0"></label>
+            <div class="admin-wide"><button type="button" class="btn-small" data-create-variant>Create variant</button></div>
+          </div>
           <div class="admin-product-actions">
             <button type="button" class="btn-small" data-save>Save changes</button>
-            <button type="button" class="btn-small btn-ghost" data-add-variant title="Create another product (e.g. a different size) that is linked to this one">+ Add variant</button>
+            <button type="button" class="btn-small btn-ghost" data-add-variant title="Create a linked copy of this product that differs only by title and tag">+ Add variant</button>
             <button type="button" class="btn-small btn-danger" data-delete>Delete product</button>
             ${p.slug ? `<a class="admin-muted" href="/products/${esc(p.slug)}.html" target="_blank" rel="noopener">View page ↗</a>` : ''}
           </div>
@@ -532,7 +539,7 @@
       <div class="admin-card">
         <button class="btn-small" id="newToggle">+ Add product</button>
         <form id="newForm" class="admin-new" hidden>
-          <h2 id="newHeading">New product</h2>
+          <h2>New product</h2>
           <div class="admin-form-grid">
             <label>Name * <span class="admin-muted" id="nSlug"></span><input type="text" id="nName" maxlength="120" required></label>
             <label>Price (₹) *<input type="number" id="nPrice" min="0.01" step="0.01" required></label>
@@ -554,35 +561,7 @@
       </div>
       <div id="prodList">${products.map(productCard).join('')}</div>`;
 
-    $('#newToggle').addEventListener('click', () => {
-      const f = $('#newForm');
-      f.hidden = !f.hidden;
-      if (f.hidden || variantSource) { variantSource = null; $('#newHeading').textContent = 'New product'; }
-    });
-
-    // "+ Add variant" on a product: the New product form, pre-filled from that product and
-    // linked to it through the Group. A variant is a full product of its own (photos, price,
-    // stock) and shows in the shop on its own; its size tag tells it apart from the others.
-    let variantSource = null;
-    function startVariant(src) {
-      variantSource = src;
-      const f = $('#newForm');
-      f.hidden = false;
-      $('#newHeading').textContent = `New variant of \u201c${src.name}\u201d`;
-      $('#nName').value = src.name;
-      $('#nPrice').value = src.price == null ? '' : src.price;
-      $('#nColour').value = src.colour || '';
-      $('#nSize').value = '';
-      $('#nGroup').value = src.group || src.name;
-      $('#nDesc').value = src.description || '';
-      $('#nQty').value = 1;
-      const have = (src.categories || []).map((c) => c.id);
-      f.querySelectorAll('[data-cat]').forEach((i) => { i.checked = have.includes(parseInt(i.value, 10)); });
-      $('#nName').dispatchEvent(new Event('input'));
-      toast('Set this variant\u2019s size tag, price, stock and photos, then press Create product.');
-      f.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      $('#nSize').focus();
-    }
+    $('#newToggle').addEventListener('click', () => { const f = $('#newForm'); f.hidden = !f.hidden; });
 
     // Show the page address the name will get (with -2, -3\u2026 if it's taken) while typing.
     let slugTimer;
@@ -660,11 +639,6 @@
           category_ids: pickedCategories($('#newForm')), colour: $('#nColour').value, size: $('#nSize').value, group: $('#nGroup').value,
           description: $('#nDesc').value
         });
-        if (variantSource && !variantSource.group && $('#nGroup').value.trim()) {
-          // The first variant: put the original product in the same group so they link up.
-          await api('PUT', `/api/admin/products/${variantSource.id}`, { group: $('#nGroup').value });
-        }
-        variantSource = null;
         if (pending.length) await uploadPrepared(product.id, pending);
         pending.forEach((x) => URL.revokeObjectURL(x.url));
         pending = [];
@@ -735,7 +709,22 @@
         return;
       }
 
-      if (e.target.closest('[data-add-variant]')) { startVariant(p); return; }
+      if (e.target.closest('[data-add-variant]')) {
+        const box = card.querySelector('.admin-variant-new');
+        box.hidden = !box.hidden;
+        if (!box.hidden) card.querySelector('[data-nv=tag]').focus();
+        return;
+      }
+      if (e.target.closest('[data-create-variant]')) {
+        const val = (k) => card.querySelector(`[data-nv=${k}]`).value;
+        try {
+          const r = await api('POST', `/api/admin/products/${id}/variant`, { name: val('name'), size: val('tag'), quantity: val('qty') || '0' });
+          await loadProducts();
+          toast(`Variant "${r.product.size}" created (${r.product.sku}). Set its stock in Inventory if needed.`);
+          renderProducts();
+        } catch (err) { fail(err); }
+        return;
+      }
 
       if (e.target.closest('[data-delete]')) {
         if (!confirm(`Delete "${p.name}" permanently?\n\nIts photos and stock record are removed too. Past orders are not affected. (To just take it off the shop for now, untick "Visible in the shop" instead.)`)) return;
