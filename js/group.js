@@ -31,6 +31,8 @@ async function ffProductGroup() {
   const box = document.createElement('div');
   box.className = 'pdp-group';
   box.innerHTML = '<h2>Options</h2><div class="tag-options">' + options + '</div>';
-  const buy = info.querySelector('.pdp-buy-actions');
-  info.insertBefore(box, buy || null);
+  // Right below the price.
+  const price = info.querySelector('.pdp-price');
+  if (price) price.after(box);
+  else info.insertBefore(box, info.querySelector('.pdp-buy-actions') || null);
 }
