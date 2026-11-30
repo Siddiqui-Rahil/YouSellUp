@@ -292,6 +292,7 @@
         <button class="admin-tab" data-tab="delivery">Delivery</button>
         <button class="admin-tab" data-tab="site">Site content</button>
         <button class="admin-tab" data-tab="activity">Activity</button>
+        <button class="admin-tab" data-tab="guide">Guide</button>
       </div>
       <div id="adminPanel"></div>`;
     root.querySelectorAll('.admin-tab').forEach((b) => b.addEventListener('click', () => { tab = b.dataset.tab; renderTab(); }));
@@ -300,12 +301,24 @@
 
   function renderTab() {
     root.querySelectorAll('.admin-tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
-    ({ orders: renderOrders, inventory: renderInventory, prices: renderPrices, products: renderProducts, categories: renderCategories, order: renderOrder, delivery: renderDelivery, site: renderSite, activity: renderActivity })[tab]();
+    ({ orders: renderOrders, inventory: renderInventory, prices: renderPrices, products: renderProducts, categories: renderCategories, order: renderOrder, delivery: renderDelivery, site: renderSite, activity: renderActivity, guide: renderGuide })[tab]();
   }
 
   const thumb = (p) => p.image
     ? `<img class="admin-thumb" src="${esc(encodeURI(p.image))}" alt="">`
     : '<span class="admin-thumb admin-thumb-empty"></span>';
+
+  // ---------- guide ----------
+  // How-to for the store owner (text lives in js/admin-guide.js). The first section starts open.
+  function renderGuide() {
+    const sections = window.ffAdminGuide || [];
+    $('#adminPanel').innerHTML = `
+      <div class="admin-card admin-guide">
+        <h2>How to use the admin</h2>
+        <p class="admin-muted">Step-by-step help for everyday tasks. Click a heading to open it.</p>
+        ${sections.map((g, i) => `<details class="admin-guide-item"${i === 0 ? ' open' : ''}><summary>${esc(g.title)}</summary><div class="admin-guide-body">${g.html}</div></details>`).join('')}
+      </div>`;
+  }
 
   // ---------- inventory ----------
   function inventoryRow(p) {

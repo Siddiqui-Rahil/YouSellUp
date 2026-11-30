@@ -725,3 +725,12 @@ a.tag-option:hover{border-color:var(--rust);color:var(--rust);}
 /* Number boxes: no up/down arrows (prices, stock) */
 input[type=number]{-moz-appearance:textfield;appearance:textfield;}
 input[type=number]::-webkit-outer-spin-button,input[type=number]::-webkit-inner-spin-button{-webkit-appearance:none;margin:0;}
+
+/* Admin guide tab */
+.admin-guide{max-width:820px;}
+.admin-guide-item{border-top:1px solid var(--line,#ddd);padding:2px 0;}
+.admin-guide-item:last-child{border-bottom:1px solid var(--line,#ddd);}
+.admin-guide-item summary{cursor:pointer;padding:12px 0;font-weight:500;}
+.admin-guide-body{padding:0 0 14px;font-size:0.9rem;line-height:1.6;color:#4a423a;}
+.admin-guide-body ul,.admin-guide-body ol{margin:0 0 10px 20px;}
+.admin-guide-body li{margin-bottom:6px;}
