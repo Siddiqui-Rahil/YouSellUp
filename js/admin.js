@@ -34,7 +34,16 @@
         el.id = 'adminLoader';
         el.className = 'admin-loader';
         el.setAttribute('role', 'status');
-        el.innerHTML = '<div class="admin-spinner" aria-hidden="true"></div><span>Please wait\u2026</span>';
+        el.innerHTML = `
+          <svg class="admin-cart" viewBox="0 0 80 64" aria-hidden="true">
+            <rect class="ci ci1" x="27" y="14" width="9" height="9" rx="2"/>
+            <rect class="ci ci2" x="38" y="14" width="9" height="9" rx="2"/>
+            <rect class="ci ci3" x="49" y="14" width="9" height="9" rx="2"/>
+            <path class="cb" d="M4 6h10l8 34h36l7-24H18" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+            <g class="cw"><circle cx="28" cy="52" r="5" fill="none" stroke="currentColor" stroke-width="3"/><line x1="28" y1="48" x2="28" y2="56" stroke="currentColor" stroke-width="2"/></g>
+            <g class="cw"><circle cx="52" cy="52" r="5" fill="none" stroke="currentColor" stroke-width="3"/><line x1="52" y1="48" x2="52" y2="56" stroke="currentColor" stroke-width="2"/></g>
+          </svg>
+          <span>Please wait\u2026</span>`;
         document.body.appendChild(el);
       }
       clearTimeout(busyTimer);
@@ -308,6 +317,12 @@
     ? `<img class="admin-thumb" src="${esc(encodeURI(p.image))}" alt="">`
     : '<span class="admin-thumb admin-thumb-empty"></span>';
 
+  // Products that share a Group are variants of each other (only when at least two exist).
+  const isVariant = (p) => !!p.group && products.filter((x) => x.group === p.group).length > 1;
+  // Small "Variant · 200 ml" badge shown next to a variant's name in every admin list.
+  const variantBadge = (p) => isVariant(p)
+    ? ` <span class="admin-vbadge">Variant${p.size ? ' \u00B7 ' + esc(p.size) : ''}</span>` : '';
+
   // ---------- guide ----------
   // How-to for the store owner (text lives in js/admin-guide.js). The first section starts open.
   function renderGuide() {
@@ -324,7 +339,7 @@
   function inventoryRow(p) {
     return `
       <tr data-sku="${esc(p.sku)}">
-        <td class="admin-prod">${thumb(p)}<div><strong>${esc(p.name)}</strong>
+        <td class="admin-prod">${thumb(p)}<div><strong>${esc(p.name)}</strong>${variantBadge(p)}
           <div class="admin-muted">${esc(p.sku)}${p.active ? '' : ' · <span class="admin-flag">hidden</span>'}</div></div></td>
         <td class="num" data-cell="quantity">${p.quantity}</td>
         <td class="num" data-cell="reserved">${p.reserved}</td>
@@ -418,7 +433,7 @@
             <thead><tr><th>Product</th><th class="num">Current</th><th class="num">New price (\u20B9)</th><th class="num">Change</th></tr></thead>
             <tbody id="prBody">${list.map((p) => `
               <tr data-id="${p.id}">
-                <td class="admin-prod">${thumb(p)}<div><strong>${esc(p.name)}</strong>
+                <td class="admin-prod">${thumb(p)}<div><strong>${esc(p.name)}</strong>${variantBadge(p)}
                   <div class="admin-muted">${esc(p.sku || '')}${p.active ? '' : ' \u00B7 <span class="admin-flag">hidden</span>'}</div></div></td>
                 <td class="num">${rupees(p.price)}</td>
                 <td class="num"><input type="number" class="admin-price-in" min="0.01" step="0.01" value="${p.price}" data-old="${p.price}" aria-label="New price for ${esc(p.name)}"></td>
@@ -543,7 +558,7 @@
       <details class="admin-product" data-id="${p.id}">
         <summary>
           ${thumb(p)}
-          <span class="admin-sum-name"><strong>${esc(p.name)}</strong>
+          <span class="admin-sum-name"><strong>${esc(p.name)}</strong>${variantBadge(p)}
             <span class="admin-muted">${esc(p.sku || '')}${p.active ? '' : ' · hidden'}</span></span>
           <span class="admin-sum-meta">${p.price == null ? '' : rupees(p.price)} · ${Math.max(p.quantity - p.reserved, 0)} available</span>
         </summary>
@@ -587,6 +602,24 @@
       </details>`;
   }
 
+  // The product list with variants gathered together in one outlined box per group
+  // (placed where the group's first product is in the shop order).
+  function groupedProductCards() {
+    const out = [];
+    const done = new Set();
+    products.forEach((p) => {
+      if (!isVariant(p)) { out.push(productCard(p)); return; }
+      if (done.has(p.group)) return;
+      done.add(p.group);
+      const members = products.filter((x) => x.group === p.group);
+      out.push(`<section class="admin-variant-group">
+        <div class="admin-vg-title">Variants: ${esc(p.group)} <span>(${members.length} products)</span></div>
+        ${members.map(productCard).join('')}
+      </section>`);
+    });
+    return out.join('');
+  }
+
   function renderProducts() {
     $('#adminPanel').innerHTML = `
       <div class="admin-card">
@@ -612,7 +645,7 @@
           <button type="submit" class="btn-small" id="nSubmit">Create product</button>
         </form>
       </div>
-      <div id="prodList">${products.map(productCard).join('')}</div>`;
+      <div id="prodList">${groupedProductCards()}</div>`;
 
     $('#newToggle').addEventListener('click', () => { const f = $('#newForm'); f.hidden = !f.hidden; });
 
@@ -798,7 +831,9 @@
             colour: get('colour').value, size: get('size').value, group: get('group').value, description: get('description').value,
             active: get('active').checked, slug: get('slug').value
           });
+          const regroup = (p.group || '') !== get('group').value.trim();
           await refreshProduct(id);
+          if (regroup) renderProducts(); // the product moves into / out of a variants box
           toast(r.slugChanged ? `Saved. New page address: /products/${r.slug}.html` : 'Saved.');
         } catch (err) { fail(err); }
       }

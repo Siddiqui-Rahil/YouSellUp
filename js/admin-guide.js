@@ -63,6 +63,7 @@ window.ffAdminGuide = [
         <li>Enter the variant's <strong>Title</strong>, <strong>Tag</strong> (for example <em>200 ml</em>; it must be different from the others), <strong>Price</strong> and, if you have it, <strong>Starting stock</strong>.</li>
         <li>Press <strong>Create variant</strong>.</li>
       </ol>
+      <p>In <strong>Products &amp; photos</strong>, variants are gathered in one outlined box titled <em>Variants: &lt;group name&gt;</em>, and each one carries a <em>Variant · tag</em> badge (the same badge appears in Inventory and Prices). To link existing products as variants, give them the same <strong>Group</strong> name and their own tags.</p>
       <p>On the shop page each variant has its own card, with its tags shown as small links. On every variant's product page the tags appear under the price as <strong>Options</strong>; shoppers click a tag to open that variant.</p>
       <p>Photos and description are copied when the variant is created. Change them afterwards like any other product. A new variant with 0 stock shows as sold out until you add stock under <strong>Inventory</strong>.</p>`
   },

@@ -6,7 +6,7 @@
   "scripts": {
     "init-db": "node scripts/init-db.js",
     "seed": "node scripts/seed-products.js",
-    "dev": "sh scripts/dev-local.sh"
+    "local": "sh scripts/dev-local.sh"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",
