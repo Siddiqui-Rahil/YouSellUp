@@ -13,16 +13,48 @@
   let tab = 'orders';
 
   // ---------- helpers ----------
+  // Loader: a spinner over the page while any request is running (saves, uploads, deletes,
+  // reloads), so the screen never looks blank or frozen. It also blocks double-clicks.
+  // Appears after a short delay so quick requests don't flicker.
+  let busyCount = 0;
+  let busyTimer;
+  function setBusy(delta) {
+    busyCount += delta;
+    let el = document.getElementById('adminLoader');
+    if (busyCount > 0) {
+      if (!el) {
+        el = document.createElement('div');
+        el.id = 'adminLoader';
+        el.className = 'admin-loader';
+        el.setAttribute('role', 'status');
+        el.innerHTML = '<div class="admin-spinner" aria-hidden="true"></div><span>Please wait\u2026</span>';
+        document.body.appendChild(el);
+      }
+      clearTimeout(busyTimer);
+      busyTimer = setTimeout(() => { if (busyCount > 0) el.classList.add('show'); }, 150);
+    } else {
+      busyCount = 0;
+      clearTimeout(busyTimer);
+      if (el) el.classList.remove('show');
+    }
+  }
+
   async function api(method, url, body) {
-    const res = await fetch(url, {
-      method,
-      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': window.ffCsrfToken || '' },
-      credentials: 'same-origin',
-      body: body === undefined ? undefined : JSON.stringify(body)
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || 'Something went wrong. Please try again.');
-    return data;
+    const quiet = url.includes('/slug-preview'); // typing preview; no loader
+    if (!quiet) setBusy(1);
+    try {
+      const res = await fetch(url, {
+        method,
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': window.ffCsrfToken || '' },
+        credentials: 'same-origin',
+        body: body === undefined ? undefined : JSON.stringify(body)
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Something went wrong. Please try again.');
+      return data;
+    } finally {
+      if (!quiet) setBusy(-1);
+    }
   }
 
   let toastTimer;

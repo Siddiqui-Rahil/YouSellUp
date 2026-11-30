@@ -715,3 +715,9 @@ a.tag-option:hover{border-color:var(--rust);color:var(--rust);}
 .tag-option.sold-out{opacity:.6;text-decoration:line-through;}
 .tag-option small{font-size:.7rem;color:#a33;text-decoration:none;display:inline-block;margin-left:4px;}
 .admin-variant-new{margin:12px 0;padding:12px;border:1px dashed var(--line,#ddd);}
+
+/* Admin loader: shown while a save/upload/delete is running */
+.admin-loader{position:fixed;inset:0;z-index:10000;display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:rgba(255,255,255,.65);color:#2b2622;font:500 0.9rem Poppins,sans-serif;}
+.admin-loader.show{display:flex;}
+.admin-spinner{width:44px;height:44px;border:4px solid var(--line,#ddd);border-top-color:var(--rust,#7b5ebd);border-radius:50%;animation:admin-spin .8s linear infinite;}
+@keyframes admin-spin{to{transform:rotate(360deg);}}
