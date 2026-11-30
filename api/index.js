@@ -14,7 +14,7 @@ const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
 const { sql, query, transaction } = require('./_lib/db');
 const PgSessionStore = require('./_lib/pgSessionStore');
-const { getProduct, getProducts, getProductBySlug, listCatalog, listAll } = require('./_lib/catalog');
+const { getProduct, getProducts, getListings, getProductBySlug, listCatalog, listAll } = require('./_lib/catalog');
 const { sendOrderConfirmation, sendShippedEmail } = require('./_lib/email');
 const { checkPincode } = require('./_lib/delhivery');
 const { FIELDS: CMS_FIELDS, BY_KEY: CMS_BY_KEY } = require('./_lib/cms');
@@ -272,6 +272,7 @@ async function summarizeCart(productIds) {
       productId,
       slug: product.slug,
       name: product.name,
+      variant: product.variant || null,
       price: product.price,
       image: product.image,
       qty,
@@ -431,7 +432,13 @@ app.post('/api/notify', notifyLimiter, requireCsrf, ah(async (req, res) => {
   }
   if (typeof productId !== 'string') return res.status(400).json({ error: 'Unknown product.' });
   // The product name comes from the database, not from the browser.
-  const { rows } = await sql`SELECT sku, product_name FROM products WHERE sku = ${productId}`;
+  let { rows } = await sql`SELECT sku, product_name FROM products WHERE sku = ${productId}`;
+  if (!rows[0]) { // a variant's SKU: remember it under "Product — Variant"
+    rows = (await sql`
+      SELECT v.sku, p.product_name || ' — ' || v.label AS product_name
+      FROM product_variants v JOIN products p ON p.id = v.product_id WHERE v.sku = ${productId}
+    `).rows;
+  }
   if (!rows[0]) return res.status(404).json({ error: 'Unknown product.' });
   await sql`
     INSERT INTO notify_requests (email, product_sku, product_name)
@@ -461,7 +468,20 @@ app.get('/api/serviceability/:pincode', lightLimiter, ah(async (req, res) => {
 // ---------- Storefront catalog (public, read-only) ----------
 // Everything the shop grid and product pages show comes from here, so changes
 // made in /admin (price, stock, photos, new products) appear straight away.
-const publicProduct = (p) => ({
+// With variants, `price` is the lowest variant price (`priceFrom` says they differ) and
+// the product is bought through its variants' SKUs, not its own.
+function publicProduct(p) {
+  const live = p.variants.filter((v) => v.active);
+  const prices = live.map((v) => v.price).filter((n) => n != null);
+  const low = prices.length ? Math.min(...prices) : p.price;
+  return {
+    ...publicBase(p),
+    price: p.hasVariants ? low : p.price,
+    priceFrom: p.hasVariants && prices.length > 0 && Math.max(...prices) !== low,
+    variants: live.map((v) => ({ sku: v.sku, label: v.label, price: v.price, inStock: v.available > 0 }))
+  };
+}
+const publicBase = (p) => ({
   sku: p.sku, slug: p.slug, name: p.name, price: p.price, description: p.description,
   categories: p.categories.filter((c) => c.active).map((c) => ({ name: c.name, slug: c.slug })),
   colour: p.colour, size: p.size, group: p.group, image: p.image,
@@ -523,7 +543,7 @@ app.get('/api/products/:slug/group', ah(async (req, res) => {
       AND product_group IS NOT NULL AND active
     ORDER BY sort_order NULLS LAST, id
   `;
-  const images = await getProducts(rows.map((r) => r.sku));
+  const images = await getListings(rows.map((r) => r.sku));
   res.set('Cache-Control', 'public, max-age=30');
   res.json({
     group: rows[0] ? rows[0].product_group : null,
@@ -1329,7 +1349,13 @@ app.post('/api/admin/inventory', requireAdmin, requireCsrf, ah(async (req, res) 
   let result;
   try {
     result = await transaction(async (tx) => {
-      const product = (await tx`SELECT product_name, slug FROM products WHERE sku = ${sku}`).rows[0];
+      let product = (await tx`SELECT product_name, slug FROM products WHERE sku = ${sku}`).rows[0];
+      if (!product) { // a variant's SKU
+        product = (await tx`
+          SELECT p.product_name || ' — ' || v.label AS product_name, p.slug
+          FROM product_variants v JOIN products p ON p.id = v.product_id WHERE v.sku = ${sku}
+        `).rows[0];
+      }
       if (!product) { const e = new Error('unknown'); e.userError = 'Unknown product.'; throw e; }
       await tx`
         INSERT INTO inventory (product_id, product_name, product_slug, quantity)
@@ -1359,8 +1385,10 @@ app.post('/api/admin/inventory', requireAdmin, requireCsrf, ah(async (req, res) 
 
 app.get('/api/admin/inventory-log', requireAdmin, ah(async (req, res) => {
   const { rows } = await query(`
-    SELECT l.id, l.product_id AS sku, p.product_name AS name, l.change, l.quantity_after, l.note, l.admin_email, l.created_at
+    SELECT l.id, l.product_id AS sku, COALESCE(p.product_name, vp.product_name || ' — ' || v.label) AS name,
+           l.change, l.quantity_after, l.note, l.admin_email, l.created_at
     FROM inventory_log l LEFT JOIN products p ON p.sku = l.product_id
+      LEFT JOIN product_variants v ON v.sku = l.product_id LEFT JOIN products vp ON vp.id = v.product_id
     ORDER BY l.id DESC LIMIT 100
   `);
   res.json({ log: rows });
@@ -1638,6 +1666,7 @@ app.put('/api/admin/products/:id', requireAdmin, requireCsrf, ah(async (req, res
   if (rows[0].sku && (fields.product_name || fields.slug)) {
     await query('UPDATE inventory SET product_name = $1, product_slug = $2 WHERE product_id = $3', [rows[0].product_name, rows[0].slug, rows[0].sku]);
   }
+  if (fields.product_name || fields.slug) await syncVariantInventory(id);
   res.json({ ok: true, slug: rows[0].slug, slugChanged: !!newSlug });
 }));
 
@@ -1660,6 +1689,15 @@ app.delete('/api/admin/products/:id', requireAdmin, requireCsrf, ah(async (req, 
         }
         await tx`DELETE FROM inventory WHERE product_id = ${product.sku}`;
       }
+      const held = (await tx`
+        SELECT COALESCE(SUM(i.reserved), 0)::int AS n FROM product_variants v JOIN inventory i ON i.product_id = v.sku
+        WHERE v.product_id = ${id}`).rows[0].n;
+      if (held > 0) {
+        const e = new Error('held');
+        e.userError = `${held} unit(s) are held for a payment in progress. Wait for it to finish (or hide the product instead) and try again.`;
+        throw e;
+      }
+      await tx`DELETE FROM inventory WHERE product_id IN (SELECT sku FROM product_variants WHERE product_id = ${id})`;
       await tx`DELETE FROM products WHERE id = ${id}`; // photos go with it (ON DELETE CASCADE)
       return product;
     });
@@ -1669,6 +1707,138 @@ app.delete('/api/admin/products/:id', requireAdmin, requireCsrf, ah(async (req, 
     throw err;
   }
   res.json({ ok: true, removed: removed.product_name });
+}));
+
+// ---- Variants: selectable options of a product (each has its own SKU, stock and optional price) ----
+// Keeps the stock records' names ("Product — Variant") in step with the product and variant labels.
+async function syncVariantInventory(productId) {
+  await query(`
+    UPDATE inventory i SET product_name = p.product_name || ' — ' || v.label, product_slug = p.slug
+    FROM product_variants v JOIN products p ON p.id = v.product_id
+    WHERE v.product_id = $1 AND i.product_id = v.sku`, [productId]);
+}
+
+const MAX_VARIANTS = 30;
+
+// A variant's price: blank/null = same as the product. Returns undefined when invalid.
+function variantPrice(v) {
+  if (v == null || (typeof v === 'string' && v.trim() === '')) return null;
+  return priceField(v);
+}
+
+app.post('/api/admin/products/:id/variants', requireAdmin, requireCsrf, ah(async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  if (Number.isNaN(id)) return bad(res, 'Unknown product.');
+  const body = req.body || {};
+  const label = textField(body.label, 60);
+  if (!label) return bad(res, 'Please enter a variant name, e.g. "100 ml" or "Rose" (up to 60 characters).');
+  const price = variantPrice(body.price);
+  if (price === undefined) return bad(res, 'The variant price must be greater than 0, or left blank to use the product price.');
+  const quantity = body.quantity === undefined || body.quantity === '' ? 0 : intField(body.quantity, 0, 1000000);
+  if (quantity === undefined) return bad(res, 'Starting stock must be a whole number, 0 or more.');
+
+  let created;
+  try {
+    created = await transaction(async (tx) => {
+      const product = (await tx`SELECT sku, product_name, slug FROM products WHERE id = ${id} FOR UPDATE`).rows[0];
+      if (!product) { const e = new Error('none'); e.notFound = true; throw e; }
+      const have = (await tx`SELECT count(*)::int AS n FROM product_variants WHERE product_id = ${id}`).rows[0].n;
+      if (have >= MAX_VARIANTS) { const e = new Error('max'); e.userError = `A product can have up to ${MAX_VARIANTS} variants.`; throw e; }
+      if ((await tx`SELECT 1 FROM product_variants WHERE product_id = ${id} AND lower(label) = lower(${label})`).rows[0]) {
+        const e = new Error('dup'); e.userError = `This product already has a variant called "${label}".`; throw e;
+      }
+      // SKU: the product's SKU plus -V1, -V2 … (never reused, even after a delete of the latest one is fine too: MAX+1)
+      const n = (await tx`
+        SELECT COALESCE(MAX(substring(sku from '-V([0-9]+)$')::int), 0) + 1 AS n FROM product_variants WHERE product_id = ${id}
+      `).rows[0].n;
+      const sku = `${product.sku || 'id-' + id}-V${n}`;
+      const { rows } = await tx`
+        INSERT INTO product_variants (product_id, sku, label, price, sort_order)
+        VALUES (${id}, ${sku}, ${label}, ${price}, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM product_variants WHERE product_id = ${id}))
+        RETURNING id, sku`;
+      await tx`
+        INSERT INTO inventory (product_id, product_name, product_slug, quantity)
+        VALUES (${sku}, ${product.product_name + ' — ' + label}, ${product.slug}, ${quantity})
+      `;
+      if (quantity > 0) {
+        await tx`
+          INSERT INTO inventory_log (product_id, change, quantity_after, note, admin_email)
+          VALUES (${sku}, ${quantity}, ${quantity}, 'Starting stock', ${req.admin.email})`;
+      }
+      return rows[0];
+    });
+  } catch (err) {
+    if (err.notFound) return res.status(404).json({ error: 'Product not found.' });
+    if (err.userError) return bad(res, err.userError);
+    if (err.code === '23505') return res.status(409).json({ error: 'Another variant was just added — please try again.' });
+    throw err;
+  }
+  res.json({ variant: { id: Number(created.id), sku: created.sku } });
+}));
+
+app.put('/api/admin/variants/:id', requireAdmin, requireCsrf, ah(async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  if (Number.isNaN(id)) return bad(res, 'Unknown variant.');
+  const body = req.body || {};
+  const current = (await query('SELECT product_id, sku, label, price FROM product_variants WHERE id = $1', [id])).rows[0];
+  if (!current) return res.status(404).json({ error: 'Variant not found.' });
+
+  const fields = {};
+  if (body.label !== undefined) {
+    const label = textField(body.label, 60);
+    if (!label) return bad(res, 'Please enter a variant name (up to 60 characters).');
+    if ((await query('SELECT 1 FROM product_variants WHERE product_id = $1 AND lower(label) = lower($2) AND id <> $3', [current.product_id, label, id])).rows[0]) {
+      return bad(res, `This product already has a variant called "${label}".`);
+    }
+    fields.label = label;
+  }
+  if (body.price !== undefined) {
+    const price = variantPrice(body.price);
+    if (price === undefined) return bad(res, 'The variant price must be greater than 0, or left blank to use the product price.');
+    fields.price = price;
+  }
+  if (body.active !== undefined) {
+    if (typeof body.active !== 'boolean') return bad(res, 'Invalid value for "visible".');
+    fields.active = body.active;
+  }
+  const entries = Object.entries(fields);
+  if (!entries.length) return bad(res, 'Nothing to update.');
+
+  // Column names come from the fixed set above, never from the request.
+  const sets = entries.map(([col], i) => `${col} = $${i + 2}`).join(', ');
+  await query(`UPDATE product_variants SET ${sets} WHERE id = $1`, [id, ...entries.map(([, v]) => v)]);
+  if (fields.price !== undefined && fields.price !== null && Number(current.price) !== fields.price) {
+    await query('INSERT INTO price_log (product_id, old_price, new_price, admin_email) VALUES ($1, $2, $3, $4)',
+      [current.sku, current.price, fields.price, req.admin.email]);
+  }
+  if (fields.label) await syncVariantInventory(current.product_id);
+  res.json({ ok: true });
+}));
+
+app.delete('/api/admin/variants/:id', requireAdmin, requireCsrf, ah(async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  if (Number.isNaN(id)) return bad(res, 'Unknown variant.');
+  let removed;
+  try {
+    removed = await transaction(async (tx) => {
+      const v = (await tx`SELECT sku, label FROM product_variants WHERE id = ${id} FOR UPDATE`).rows[0];
+      if (!v) { const e = new Error('none'); e.notFound = true; throw e; }
+      const inv = (await tx`SELECT reserved FROM inventory WHERE product_id = ${v.sku} FOR UPDATE`).rows[0];
+      if (inv && inv.reserved > 0) {
+        const e = new Error('held');
+        e.userError = `${inv.reserved} unit(s) are held for a payment in progress. Wait for it to finish (or hide the variant instead) and try again.`;
+        throw e;
+      }
+      await tx`DELETE FROM inventory WHERE product_id = ${v.sku}`;
+      await tx`DELETE FROM product_variants WHERE id = ${id}`;
+      return v;
+    });
+  } catch (err) {
+    if (err.notFound) return res.status(404).json({ error: 'Variant not found.' });
+    if (err.userError) return bad(res, err.userError);
+    throw err;
+  }
+  res.json({ ok: true, removed: removed.label });
 }));
 
 // Change many prices at once: JSON { changes: [{ id, price }, …], note }.
@@ -1718,9 +1888,11 @@ app.post('/api/admin/prices', requireAdmin, requireCsrf, ah(async (req, res) => 
 
 app.get('/api/admin/price-log', requireAdmin, ah(async (req, res) => {
   const { rows } = await query(`
-    SELECT l.id, l.product_id AS sku, p.product_name AS name, l.old_price::float AS old_price, l.new_price::float AS new_price,
+    SELECT l.id, l.product_id AS sku, COALESCE(p.product_name, vp.product_name || ' — ' || v.label) AS name,
+           l.old_price::float AS old_price, l.new_price::float AS new_price,
            l.note, l.admin_email, l.created_at
     FROM price_log l LEFT JOIN products p ON p.sku = l.product_id
+      LEFT JOIN product_variants v ON v.sku = l.product_id LEFT JOIN products vp ON vp.id = v.product_id
     ORDER BY l.id DESC LIMIT 100
   `);
   res.json({ log: rows });

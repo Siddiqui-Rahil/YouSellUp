@@ -66,7 +66,10 @@
       : '<span class="sold-out-badge">Sold Out</span>';
     // In stock: buy straight from the grid (js/main.js handles the clicks). The photo
     // and name still open the product page.
-    const action = p.inStock
+    const variants = p.variants || [];
+    const action = variants.length && p.inStock
+      ? `<div class="card-actions"><a class="btn" href="${href}">Choose Options</a></div>`
+      : p.inStock
       ? `<div class="card-actions">
            <button class="btn add-to-cart-btn" data-product-id="${ffEscapeHtml(p.sku)}">Add to Cart</button>
            <button class="btn buy-now-btn" data-product-id="${ffEscapeHtml(p.sku)}">Buy Now</button>
@@ -79,7 +82,9 @@
         <div class="product-info">
           <h3>${name}</h3>
           ${p.size ? `<span class="size-tag">${ffEscapeHtml(p.size)}</span>` : ''}
-          <div class="product-price${p.inStock ? ' available' : ''}">${rupees(p.price)}</div>
+          ${variants.length ? `<div class="variant-chips" aria-label="${variants.length} options">${variants.map((v) =>
+            `<span class="variant-chip${v.inStock ? '' : ' sold-out'}">${ffEscapeHtml(v.label)}</span>`).join('')}</div>` : ''}
+          <div class="product-price${p.inStock ? ' available' : ''}">${p.priceFrom ? '<span class="price-from">From</span> ' : ''}${rupees(p.price)}</div>
         </div>
       </a>
       <div class="product-info">${action}</div>

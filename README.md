@@ -66,7 +66,7 @@ Log in with an account that has admin rights. Grant them with
 - **Inventory:** add, reduce or set the shelf count. *Reserved* units are held
   for payments in progress. Every change is logged under *Activity*.
 - **Site content:** edit the homepage text and images (hero banner, About us, shop heading, contact, footer). Text saves with *Save text*; images save on upload; clearing a text box or *Use built-in image* restores the default. Add more fields in `api/_lib/cms.js` and tag the element in `index.html` with `data-cms`, `data-cms-img` or `data-cms-bg`.
-- **Prices**, **Products & photos** (add, edit, hide, delete, groups, photos
+- **Prices**, **Products & photos** (add, edit, hide, delete, groups, variants — options with their own SKU, stock and optional price — photos
   uploaded to the database), **Shop order** (drag to rank the shop grid).
 - **Categories:** the filters shown above the products on the shop page
   (`/?category=skincare` is a shareable link). Add, rename, change the address,
