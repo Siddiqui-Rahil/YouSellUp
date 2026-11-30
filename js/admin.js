@@ -8,6 +8,13 @@
   const rupees = (n) => '₹' + Number(n).toLocaleString('en-IN', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 });
   const $ = (sel, el) => (el || document).querySelector(sel);
 
+  // Scrolling the mouse wheel over a focused number box would silently change its value
+  // (a price or a stock count). Drop focus instead, so the page just scrolls.
+  document.addEventListener('wheel', () => {
+    const el = document.activeElement;
+    if (el && el.tagName === 'INPUT' && el.type === 'number') el.blur();
+  }, { passive: true });
+
   let products = [];
   let categories = []; // [{ id, name, slug, active, products }]
   let tab = 'orders';
@@ -550,9 +557,10 @@
             <label class="admin-wide">Description<textarea data-f="description" rows="3" maxlength="2000">${esc(p.description)}</textarea></label>
           </div>
           <div class="admin-variant-new admin-form-grid" hidden>
-            <p class="admin-wide admin-muted">A variant is a copy of this product (photos, description, price, categories) that differs only by <strong>title</strong> and <strong>tag</strong>. Its tag appears on the product page next to the other variants' tags. It gets its own stock and page.</p>
+            <p class="admin-wide admin-muted">A variant is a copy of this product (photos, description, price, categories) that differs only by <strong>title</strong>, <strong>tag</strong> and <strong>price</strong>. Its tag appears on the product page next to the other variants' tags. It gets its own stock and page.</p>
             <label>Title<input type="text" data-nv="name" maxlength="120" value="${esc(p.name)}"></label>
             <label>Tag * <span class="admin-muted">(e.g. 200 ml)</span><input type="text" data-nv="tag" maxlength="40"></label>
+            <label>Price (\u20b9) *<input type="number" data-nv="price" min="0.01" step="0.01" value="${p.price == null ? '' : p.price}"></label>
             <label>Starting stock<input type="number" data-nv="qty" min="0" step="1" value="0"></label>
             <div class="admin-wide"><button type="button" class="btn-small" data-create-variant>Create variant</button></div>
           </div>
@@ -750,7 +758,7 @@
       if (e.target.closest('[data-create-variant]')) {
         const val = (k) => card.querySelector(`[data-nv=${k}]`).value;
         try {
-          const r = await api('POST', `/api/admin/products/${id}/variant`, { name: val('name'), size: val('tag'), quantity: val('qty') || '0' });
+          const r = await api('POST', `/api/admin/products/${id}/variant`, { name: val('name'), size: val('tag'), price: val('price'), quantity: val('qty') || '0' });
           await loadProducts();
           toast(`Variant "${r.product.size}" created (${r.product.sku}). Set its stock in Inventory if needed.`);
           renderProducts();

@@ -27,7 +27,7 @@ For the person taking over and running the store. It covers daily admin work, th
 - **Shop order:** drag products to choose the order they appear in.
 - **Activity:** history of stock and price changes.
 
-**Variants (sizes, shades):** first give the product a **Size tag** (e.g. *100 ml*) and save. Then press **+ Add variant**, enter the variant's **Title** and **Tag** (and starting stock if you have it) and *Create variant*. It is a copy of the product (photos, description, price, categories) that differs only by title and tag, with its own page, shop card and stock. On every variant's product page the tags show as **Options** buttons; clicking one opens that variant. Change a variant's price or photos afterwards like any product.
+**Variants (sizes, shades):** first give the product a **Size tag** (e.g. *100 ml*) and save. Then press **+ Add variant**, enter the variant's **Title**, **Tag** and **Price** (and starting stock if you have it) and *Create variant*. It is a copy of the product (photos, description, price, categories) that differs only by title, tag and price, with its own page, shop card and stock. On every variant's product page the tags show as **Options** buttons; clicking one opens that variant. Change a variant's price or photos afterwards like any product.
 
 ## 4. Delivery charges
 - **Delivery** tab: set two charges, one for **Maharashtra + Gujarat** and one for **all other states**. Customers see the amount at checkout. Setting 0 shows "Free".

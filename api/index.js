@@ -1594,7 +1594,7 @@ app.post('/api/admin/products', requireAdmin, requireCsrf, ah(async (req, res) =
 }));
 
 // Create a variant of a product: a copy (photos, description, price, categories …) that differs
-// only by title and tag. Variants are linked through the Group (set on both if there was none),
+// only by title, tag and price. Variants are linked through the Group (set on both if there was none),
 // and the tag is what tells them apart on the product page.
 app.post('/api/admin/products/:id/variant', requireAdmin, requireCsrf, ah(async (req, res) => {
   const id = parseInt(req.params.id, 10);
@@ -1604,6 +1604,8 @@ app.post('/api/admin/products/:id/variant', requireAdmin, requireCsrf, ah(async 
   const tag = textField(body.size, 40);
   if (!name) return bad(res, 'Please enter a title (up to 120 characters).');
   if (!tag) return bad(res, 'Please enter a tag for this variant, e.g. "200 ml".');
+  const price = priceField(body.price);
+  if (price === undefined) return bad(res, 'Please enter a price greater than 0 for this variant (rupees, up to 2 decimals).');
   const quantity = body.quantity === undefined || body.quantity === '' ? 0 : intField(body.quantity, 0, 1000000);
   if (quantity === undefined) return bad(res, 'Starting stock must be a whole number, 0 or more.');
 
@@ -1632,7 +1634,7 @@ app.post('/api/admin/products/:id/variant', requireAdmin, requireCsrf, ah(async 
       const { rows } = await tx`
         INSERT INTO products (product_name, slug, sku, link, colour, size, product_group, price, description, active, sort_order)
         VALUES (${name}, ${slug}, ${sku}, ${'/products/' + slug + '.html'}, ${src.colour}, ${tag}, ${group},
-                ${src.price}, ${src.description || ''}, ${src.active}, ${src.sort_order == null ? null : src.sort_order})
+                ${price}, ${src.description || ''}, ${src.active}, ${src.sort_order == null ? null : src.sort_order})
         RETURNING id, sku, slug, size`;
       const newId = rows[0].id;
       await tx`INSERT INTO inventory (product_id, product_name, product_slug, quantity) VALUES (${sku}, ${name}, ${slug}, ${quantity})`;
