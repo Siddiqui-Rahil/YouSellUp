@@ -286,13 +286,8 @@
       </tr>`;
   }
 
-  // One row per thing with its own stock: a product, or each variant of a product that has them.
-  const inventoryUnits = () => products.flatMap((p) => p.hasVariants
-    ? p.variants.map((v) => ({ sku: v.sku, name: `${p.name} \u2014 ${v.label}`, image: p.image, active: p.active && v.active, quantity: v.quantity, reserved: v.reserved }))
-    : (p.sku ? [p] : []));
-
   function renderInventory() {
-    const withSku = inventoryUnits();
+    const withSku = products.filter((p) => p.sku);
     $('#adminPanel').innerHTML = `
       <div class="admin-card">
         <div class="admin-toolbar">
@@ -331,10 +326,8 @@
         $('[data-cell=quantity]', tr).textContent = r.quantity;
         $('[data-cell=reserved]', tr).textContent = r.reserved;
         $('[data-cell=available]', tr).innerHTML = `<strong>${r.available}</strong>`;
-        products.forEach((p) => {
-          if (p.sku === r.sku) { p.quantity = r.quantity; p.reserved = r.reserved; }
-          (p.variants || []).forEach((v) => { if (v.sku === r.sku) { v.quantity = r.quantity; v.reserved = r.reserved; } });
-        });
+        const p = products.find((x) => x.sku === r.sku);
+        if (p) { p.quantity = r.quantity; p.reserved = r.reserved; }
         toast(`${tr.querySelector('strong').textContent}: ${r.quantity} on shelf.`);
       } catch (err) { fail(err); }
       tr.querySelectorAll('button').forEach((b) => { b.disabled = false; });
@@ -374,7 +367,7 @@
             <tbody id="prBody">${list.map((p) => `
               <tr data-id="${p.id}">
                 <td class="admin-prod">${thumb(p)}<div><strong>${esc(p.name)}</strong>
-                  <div class="admin-muted">${esc(p.sku || '')}${p.hasVariants ? ' \u00B7 default for variants without their own price' : ''}${p.active ? '' : ' \u00B7 <span class="admin-flag">hidden</span>'}</div></div></td>
+                  <div class="admin-muted">${esc(p.sku || '')}${p.active ? '' : ' \u00B7 <span class="admin-flag">hidden</span>'}</div></div></td>
                 <td class="num">${rupees(p.price)}</td>
                 <td class="num"><input type="number" class="admin-price-in" min="0.01" step="0.01" value="${p.price}" data-old="${p.price}" aria-label="New price for ${esc(p.name)}"></td>
                 <td class="num" data-delta></td>
@@ -482,32 +475,6 @@
   }
   const pickedCategories = (el) => [...el.querySelectorAll('[data-cat]:checked')].map((i) => parseInt(i.value, 10));
 
-  // Options of a product (sizes, shades …). Each has its own SKU and stock; the price
-  // can be left blank to use the product's price. Stock is changed in the Inventory tab.
-  function variantsSection(p) {
-    const row = (v) => `
-      <div class="admin-variant-row" data-vid="${v.id}">
-        <input type="text" data-v="label" maxlength="60" value="${esc(v.label)}" aria-label="Variant name">
-        <input type="number" data-v="price" min="0.01" step="0.01" value="${v.ownPrice == null ? '' : v.ownPrice}" placeholder="Same as product" aria-label="Variant price">
-        <label class="admin-check"><input type="checkbox" data-v="active" ${v.active ? 'checked' : ''}> Visible</label>
-        <span class="admin-muted">${esc(v.sku)} · ${Math.max(v.quantity - v.reserved, 0)} available</span>
-        <button type="button" class="btn-small" data-v-save>Save</button>
-        <button type="button" class="btn-small btn-danger" data-v-delete>Delete</button>
-      </div>`;
-    return `
-      <div class="admin-variants">
-        <h3>Variants</h3>
-        <p class="admin-muted">Optional. Add options such as <strong>100 ml</strong> / <strong>200 ml</strong> or shades. Shoppers pick one on the product page; each has its own stock (change it in the Inventory tab) and, if you like, its own price. Once a product has variants, its own stock count is no longer sold \u2014 only the variants are.</p>
-        ${p.variants.map(row).join('')}
-        <div class="admin-variant-row admin-variant-new">
-          <input type="text" data-nv="label" maxlength="60" placeholder="New variant, e.g. 200 ml" aria-label="New variant name">
-          <input type="number" data-nv="price" min="0.01" step="0.01" placeholder="Same as product" aria-label="New variant price">
-          <input type="number" data-nv="qty" min="0" step="1" value="0" aria-label="Starting stock" title="Starting stock">
-          <button type="button" class="btn-small" data-v-add>+ Add variant</button>
-        </div>
-      </div>`;
-  }
-
   function productCard(p) {
     const photos = p.images.map((im, i) => `
       <div class="admin-photo" data-photo="${im.id}">
@@ -526,9 +493,7 @@
           ${thumb(p)}
           <span class="admin-sum-name"><strong>${esc(p.name)}</strong>
             <span class="admin-muted">${esc(p.sku || '')}${p.active ? '' : ' · hidden'}</span></span>
-          <span class="admin-sum-meta">${p.hasVariants ? `${p.variants.length} variant${p.variants.length === 1 ? '' : 's'} · ` : ''}${p.price == null ? '' : rupees(p.price)} · ${p.hasVariants
-            ? p.variants.reduce((n, v) => n + Math.max(v.quantity - v.reserved, 0), 0)
-            : Math.max(p.quantity - p.reserved, 0)} available</span>
+          <span class="admin-sum-meta">${p.price == null ? '' : rupees(p.price)} · ${Math.max(p.quantity - p.reserved, 0)} available</span>
         </summary>
         <div class="admin-product-body">
           <div class="admin-photos">${photos || '<span class="admin-muted">No photos yet.</span>'}</div>
@@ -552,9 +517,9 @@
             </label>
             <label class="admin-wide">Description<textarea data-f="description" rows="3" maxlength="2000">${esc(p.description)}</textarea></label>
           </div>
-          ${variantsSection(p)}
           <div class="admin-product-actions">
             <button type="button" class="btn-small" data-save>Save changes</button>
+            <button type="button" class="btn-small btn-ghost" data-add-variant title="Create another product (e.g. a different size) that is linked to this one">+ Add variant</button>
             <button type="button" class="btn-small btn-danger" data-delete>Delete product</button>
             ${p.slug ? `<a class="admin-muted" href="/products/${esc(p.slug)}.html" target="_blank" rel="noopener">View page ↗</a>` : ''}
           </div>
@@ -567,7 +532,7 @@
       <div class="admin-card">
         <button class="btn-small" id="newToggle">+ Add product</button>
         <form id="newForm" class="admin-new" hidden>
-          <h2>New product</h2>
+          <h2 id="newHeading">New product</h2>
           <div class="admin-form-grid">
             <label>Name * <span class="admin-muted" id="nSlug"></span><input type="text" id="nName" maxlength="120" required></label>
             <label>Price (₹) *<input type="number" id="nPrice" min="0.01" step="0.01" required></label>
@@ -589,7 +554,35 @@
       </div>
       <div id="prodList">${products.map(productCard).join('')}</div>`;
 
-    $('#newToggle').addEventListener('click', () => { const f = $('#newForm'); f.hidden = !f.hidden; });
+    $('#newToggle').addEventListener('click', () => {
+      const f = $('#newForm');
+      f.hidden = !f.hidden;
+      if (f.hidden || variantSource) { variantSource = null; $('#newHeading').textContent = 'New product'; }
+    });
+
+    // "+ Add variant" on a product: the New product form, pre-filled from that product and
+    // linked to it through the Group. A variant is a full product of its own (photos, price,
+    // stock) and shows in the shop on its own; its size tag tells it apart from the others.
+    let variantSource = null;
+    function startVariant(src) {
+      variantSource = src;
+      const f = $('#newForm');
+      f.hidden = false;
+      $('#newHeading').textContent = `New variant of \u201c${src.name}\u201d`;
+      $('#nName').value = src.name;
+      $('#nPrice').value = src.price == null ? '' : src.price;
+      $('#nColour').value = src.colour || '';
+      $('#nSize').value = '';
+      $('#nGroup').value = src.group || src.name;
+      $('#nDesc').value = src.description || '';
+      $('#nQty').value = 1;
+      const have = (src.categories || []).map((c) => c.id);
+      f.querySelectorAll('[data-cat]').forEach((i) => { i.checked = have.includes(parseInt(i.value, 10)); });
+      $('#nName').dispatchEvent(new Event('input'));
+      toast('Set this variant\u2019s size tag, price, stock and photos, then press Create product.');
+      f.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      $('#nSize').focus();
+    }
 
     // Show the page address the name will get (with -2, -3\u2026 if it's taken) while typing.
     let slugTimer;
@@ -667,6 +660,11 @@
           category_ids: pickedCategories($('#newForm')), colour: $('#nColour').value, size: $('#nSize').value, group: $('#nGroup').value,
           description: $('#nDesc').value
         });
+        if (variantSource && !variantSource.group && $('#nGroup').value.trim()) {
+          // The first variant: put the original product in the same group so they link up.
+          await api('PUT', `/api/admin/products/${variantSource.id}`, { group: $('#nGroup').value });
+        }
+        variantSource = null;
         if (pending.length) await uploadPrepared(product.id, pending);
         pending.forEach((x) => URL.revokeObjectURL(x.url));
         pending = [];
@@ -697,34 +695,6 @@
       if (!card) return;
       const id = parseInt(card.dataset.id, 10);
       const p = products.find((x) => x.id === id);
-
-      const vAdd = e.target.closest('[data-v-add]');
-      const vSave = e.target.closest('[data-v-save]');
-      const vDel = e.target.closest('[data-v-delete]');
-      if (vAdd || vSave || vDel) {
-        const vrow = (vAdd || vSave || vDel).closest('.admin-variant-row');
-        const val = (sel) => vrow.querySelector(sel);
-        try {
-          if (vAdd) {
-            await api('POST', `/api/admin/products/${id}/variants`, {
-              label: val('[data-nv=label]').value, price: val('[data-nv=price]').value, quantity: val('[data-nv=qty]').value
-            });
-            toast('Variant added.');
-          } else if (vSave) {
-            await api('PUT', `/api/admin/variants/${vrow.dataset.vid}`, {
-              label: val('[data-v=label]').value, price: val('[data-v=price]').value, active: val('[data-v=active]').checked
-            });
-            toast('Variant saved.');
-          } else {
-            const label = val('[data-v=label]').value;
-            if (!confirm(`Delete the variant "${label}" permanently?\n\nIts stock record is removed too. Past orders are not affected. (To just stop selling it, untick "Visible" instead.)`)) return;
-            await api('DELETE', `/api/admin/variants/${vrow.dataset.vid}`);
-            toast(`Deleted "${label}".`);
-          }
-          await refreshProduct(id);
-        } catch (err) { fail(err); }
-        return;
-      }
 
       const photoBtn = e.target.closest('[data-photo-act]');
       if (photoBtn) {
@@ -764,6 +734,8 @@
         } catch (err) { fail(err); }
         return;
       }
+
+      if (e.target.closest('[data-add-variant]')) { startVariant(p); return; }
 
       if (e.target.closest('[data-delete]')) {
         if (!confirm(`Delete "${p.name}" permanently?\n\nIts photos and stock record are removed too. Past orders are not affected. (To just take it off the shop for now, untick "Visible in the shop" instead.)`)) return;

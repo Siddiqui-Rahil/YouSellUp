@@ -224,24 +224,6 @@ async function main() {
   `;
   await sql`CREATE INDEX IF NOT EXISTS product_images_product_idx ON product_images (product_id, position)`;
 
-  // Variants: selectable options of one product (e.g. 100 ml / 200 ml, or shades),
-  // each with its own SKU, stock (an inventory row keyed by the variant's SKU)
-  // and optionally its own price. A NULL price means "same as the product".
-  await sql`
-    CREATE TABLE IF NOT EXISTS product_variants (
-      id BIGSERIAL PRIMARY KEY,
-      product_id BIGINT NOT NULL REFERENCES products(id) ON DELETE CASCADE,
-      sku TEXT NOT NULL UNIQUE,
-      label TEXT NOT NULL,
-      price NUMERIC(10,2),
-      active BOOLEAN NOT NULL DEFAULT true,
-      sort_order INTEGER NOT NULL DEFAULT 0,
-      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
-    );
-  `;
-  await sql`CREATE INDEX IF NOT EXISTS product_variants_product_idx ON product_variants (product_id, sort_order)`;
-  await sql`CREATE UNIQUE INDEX IF NOT EXISTS product_variants_label_key ON product_variants (product_id, lower(label))`;
-
   // Categories shown as filters in the shop. A product can be in several of them
   // (Skincare + Gift Sets …), so it's a many-to-many link rather than one column.
   await sql`

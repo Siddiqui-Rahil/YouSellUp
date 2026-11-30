@@ -699,26 +699,10 @@ a.group-option:hover{border-color:var(--rust);}
 /* Size tag (e.g. "100 ml") on product cards and pages */
 .size-tag{display:inline-block;margin:0 0 8px;padding:2px 10px;border:1px solid var(--rust,#7b5ebd);border-radius:999px;font-size:12px;letter-spacing:.04em;color:var(--rust,#7b5ebd);background:transparent;}
 
-/* Variants: option chips on shop cards, option picker on product pages */
-.variant-chips{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px;}
-.variant-chip{padding:1px 8px;border:1px solid var(--line,#ddd);font-size:11px;letter-spacing:.03em;color:#6b6258;}
+/* Variants (products sharing a Group): chips on shop cards */
+.variant-chips{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px;}
+.variant-chip{padding:2px 9px;border:1px solid var(--line,#ddd);font-size:11px;letter-spacing:.03em;color:#6b6258;text-decoration:none;background:#fff;}
+a.variant-chip:hover{border-color:var(--rust);color:var(--rust);}
+.variant-chip.current{border-color:var(--rust);color:var(--rust);font-weight:600;}
 .variant-chip.sold-out{text-decoration:line-through;opacity:.55;}
-.price-from{font-size:.75em;font-weight:400;opacity:.7;}
-.pdp-variants{margin:20px 0 16px;}
-.pdp-variants h2{font-size:0.8rem;letter-spacing:0.5px;text-transform:uppercase;color:#8a8074;margin-bottom:10px;font-family:'Poppins',sans-serif;font-weight:500;}
-.pdp-variants h2 span{color:inherit;font-weight:600;}
-.variant-options{display:flex;flex-wrap:wrap;gap:10px;}
-.variant-option{padding:9px 16px;border:1px solid var(--line,#ddd);background:#fff;font:0.85rem Poppins,sans-serif;cursor:pointer;}
-.variant-option:hover{border-color:var(--rust);}
-.variant-option.selected{border-color:var(--rust);box-shadow:0 0 0 1px var(--rust);font-weight:600;}
-.variant-option.sold-out{opacity:.6;}
-.variant-option small{font-size:.7rem;color:#a33;margin-left:4px;}
-
-/* Admin: variants editor on a product card */
-.admin-variants{margin-top:18px;padding-top:14px;border-top:1px solid var(--line,#ddd);}
-.admin-variants h3{font-size:1rem;margin-bottom:6px;}
-.admin-variant-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:8px 0;}
-.admin-variant-row input[type=text]{flex:1 1 150px;min-width:120px;}
-.admin-variant-row input[type=number]{width:130px;}
-.admin-variant-row input{padding:8px 10px;border:1px solid var(--line,#ddd);font:0.85rem Poppins,sans-serif;}
-.admin-variant-new{padding-top:8px;border-top:1px dashed var(--line,#ddd);}
+.group-option small{font-size:.7rem;color:#a33;}

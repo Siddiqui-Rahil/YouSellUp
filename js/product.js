@@ -40,25 +40,13 @@
           <img src="${src(u)}" alt="${name} — photo ${i + 1}">
         </button>`).join('') + '</div>'
     : '';
-  // What to buy: the product itself, or (when it has options) the chosen variant.
-  const variants = p.variants || [];
-  const rupees = (n) => '₹' + Number(n).toLocaleString('en-IN', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 });
-  const buyHtml = (sku, label, inStock) => inStock
+  const actions = p.inStock
     ? `<div class="pdp-buy-actions">
-         <button class="btn add-to-cart-btn" data-product-id="${ffEscapeHtml(sku)}">Add to Cart</button>
-         <button class="btn buy-now-btn" data-product-id="${ffEscapeHtml(sku)}">Buy Now</button>
+         <button class="btn add-to-cart-btn" data-product-id="${ffEscapeHtml(p.sku)}">Add to Cart</button>
+         <button class="btn buy-now-btn" data-product-id="${ffEscapeHtml(p.sku)}">Buy Now</button>
        </div>
        <p class="pdp-buy-msg" id="pdpBuyMsg"></p>`
-    : `<button class="btn notify-btn" data-product="${ffEscapeHtml(label)}" data-sku="${ffEscapeHtml(sku)}">Notify Me</button>`;
-  // Opens on the first option that's in stock.
-  let chosen = variants.find((v) => v.inStock) || variants[0] || null;
-  const variantPicker = variants.length
-    ? `<div class="pdp-variants"><h2>Choose an option: <span id="pdpVariantName"></span></h2>
-         <div class="variant-options" role="radiogroup" aria-label="Options">${variants.map((v) => `
-           <button type="button" class="variant-option${v.inStock ? '' : ' sold-out'}" role="radio" data-sku="${ffEscapeHtml(v.sku)}">
-             ${ffEscapeHtml(v.label)}${v.inStock ? '' : ' <small>Sold out</small>'}</button>`).join('')}</div></div>`
-    : '';
-  const actions = `<div id="pdpBuy">${variantPicker}<div id="pdpBuyActions">${variants.length ? '' : buyHtml(p.sku, p.name, p.inStock)}</div></div>`;
+    : `<button class="btn notify-btn" data-product="${name}" data-sku="${ffEscapeHtml(p.sku)}">Notify Me</button>`;
 
   document.title = p.name + ' — Fresh Fusion';
   root.innerHTML = `
@@ -71,7 +59,7 @@
       <div class="pdp-info">
         <h1>${name}</h1>
         ${p.size ? `<span class="size-tag">${ffEscapeHtml(p.size)}</span>` : ''}
-        <div class="pdp-price${p.inStock ? ' available' : ''}" id="pdpPrice">${p.priceFrom ? '<span class="price-from">From</span> ' : ''}${price}</div>
+        <div class="pdp-price${p.inStock ? ' available' : ''}">${price}</div>
         ${(p.categories || []).length ? `<p class="pdp-cats">${p.categories.map((c) =>
           `<a href="/?category=${encodeURIComponent(c.slug)}#collection">${ffEscapeHtml(c.name)}</a>`).join('')}</p>` : ''}
         <p class="pdp-desc">${ffEscapeHtml(p.description)}</p>
@@ -84,29 +72,6 @@
         Shop Our Collection
       </a>
     </div>`;
-
-  // Picking an option updates the price and the buy buttons (or Notify Me if it's sold out).
-  function chooseVariant(v) {
-    chosen = v;
-    document.querySelectorAll('.variant-option').forEach((b) => {
-      const on = b.dataset.sku === v.sku;
-      b.classList.toggle('selected', on);
-      b.setAttribute('aria-checked', on ? 'true' : 'false');
-    });
-    document.getElementById('pdpVariantName').textContent = v.label;
-    const priceEl = document.getElementById('pdpPrice');
-    priceEl.classList.toggle('available', v.inStock);
-    priceEl.textContent = rupees(v.price == null ? p.price : v.price);
-    document.getElementById('pdpBuyActions').innerHTML = buyHtml(v.sku, p.name + ' — ' + v.label, v.inStock);
-  }
-  if (variants.length) {
-    chooseVariant(chosen);
-    document.querySelector('.variant-options').addEventListener('click', (e) => {
-      const b = e.target.closest('.variant-option');
-      const v = b && variants.find((x) => x.sku === b.dataset.sku);
-      if (v) chooseVariant(v);
-    });
-  }
 
   if (typeof ffProductGroup === 'function') ffProductGroup(); // "More Lip Tints" etc.
 

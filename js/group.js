@@ -22,8 +22,9 @@ async function ffProductGroup() {
     const current = item.slug === slug;
     // item.image is already a site path ("/media/…" or "/api/images/…"); don't add another slash.
     const img = item.image ? '<img src="' + ffEscapeHtml(encodeURI(item.image)) + '" alt="">' : '';
-    const label = ffEscapeHtml(item.colour || item.name);
-    const inner = img + '<span>' + label + '</span>';
+    // Each variant is its own product; its size tag (else colour, else name) tells them apart.
+    const label = ffEscapeHtml(item.size || item.colour || item.name);
+    const inner = img + '<span>' + label + (item.inStock ? '' : ' <small>Sold out</small>') + '</span>';
     return current
       ? '<span class="group-option current" aria-current="page" title="' + ffEscapeHtml(item.name) + '">' + inner + '</span>'
       : '<a class="group-option" href="' + ffEscapeHtml(item.link) + '" title="' + ffEscapeHtml(item.name) + '">' + inner + '</a>';
@@ -31,7 +32,7 @@ async function ffProductGroup() {
 
   const box = document.createElement('div');
   box.className = 'pdp-group';
-  box.innerHTML = '<h2>More ' + ffEscapeHtml(data.group) + '</h2><div class="group-options">' + options + '</div>';
-  const buy = info.querySelector('#pdpBuy');
+  box.innerHTML = '<h2>Other options \u2014 ' + ffEscapeHtml(data.group) + '</h2><div class="group-options">' + options + '</div>';
+  const buy = info.querySelector('.pdp-buy-actions');
   info.insertBefore(box, buy || null);
 }

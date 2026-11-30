@@ -27,7 +27,7 @@ For the person taking over and running the store. It covers daily admin work, th
 - **Shop order:** drag products to choose the order they appear in.
 - **Activity:** history of stock and price changes.
 
-**Variants (sizes, shades):** open a product under *Products & photos* and use the **Variants** section. Add options such as *100 ml* and *200 ml*, each with an optional own price (blank = the product's price) and starting stock. Shoppers pick an option on the product page; the shop list shows the options on the product card. Change a variant's stock in the **Inventory** tab (one row per variant). Untick *Visible* to stop selling one option. Once a product has variants, only the variants are sold, not the product's own stock count.
+**Variants (sizes, shades):** open a product under *Products & photos* and press **+ Add variant**. It opens the New product form filled in from that product; set the new **Size tag** (e.g. *200 ml*), price, stock and photos, then *Create product*. Each variant is a full product of its own: it has its own card in the shop, its own page, price, stock and photos. Variants are linked by their **Group**, so every variant's page and shop card shows the other options (labelled by size tag) as clickable choices.
 
 ## 4. Delivery charges
 - **Delivery** tab: set two charges, one for **Maharashtra + Gujarat** and one for **all other states**. Customers see the amount at checkout. Setting 0 shows "Free".

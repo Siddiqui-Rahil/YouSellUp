@@ -57,6 +57,19 @@
     grid.innerHTML = shown.map(card).join('');
   }
 
+  // Products sharing a Group are variants of each other (sizes, shades …).
+  const siblingsOf = (p) => (p.group ? products.filter((x) => x.group === p.group) : []);
+  const tagOf = (p) => p.size || p.colour || p.name;
+
+  // "Also available in": one chip per variant, linking to that variant's own page.
+  function chips(p) {
+    const sibs = siblingsOf(p);
+    if (sibs.length < 2) return '';
+    return `<div class="variant-chips" aria-label="${sibs.length} variants">${sibs.map((x) => x.sku === p.sku
+      ? `<span class="variant-chip current">${ffEscapeHtml(tagOf(x))}</span>`
+      : `<a class="variant-chip${x.inStock ? '' : ' sold-out'}" href="/products/${encodeURIComponent(x.slug)}.html">${ffEscapeHtml(tagOf(x))}</a>`).join('')}</div>`;
+  }
+
   function card(p) {
     const name = ffEscapeHtml(p.name);
     const href = '/products/' + encodeURIComponent(p.slug) + '.html';
@@ -66,10 +79,7 @@
       : '<span class="sold-out-badge">Sold Out</span>';
     // In stock: buy straight from the grid (js/main.js handles the clicks). The photo
     // and name still open the product page.
-    const variants = p.variants || [];
-    const action = variants.length && p.inStock
-      ? `<div class="card-actions"><a class="btn" href="${href}">Choose Options</a></div>`
-      : p.inStock
+    const action = p.inStock
       ? `<div class="card-actions">
            <button class="btn add-to-cart-btn" data-product-id="${ffEscapeHtml(p.sku)}">Add to Cart</button>
            <button class="btn buy-now-btn" data-product-id="${ffEscapeHtml(p.sku)}">Buy Now</button>
@@ -82,12 +92,10 @@
         <div class="product-info">
           <h3>${name}</h3>
           ${p.size ? `<span class="size-tag">${ffEscapeHtml(p.size)}</span>` : ''}
-          ${variants.length ? `<div class="variant-chips" aria-label="${variants.length} options">${variants.map((v) =>
-            `<span class="variant-chip${v.inStock ? '' : ' sold-out'}">${ffEscapeHtml(v.label)}</span>`).join('')}</div>` : ''}
-          <div class="product-price${p.inStock ? ' available' : ''}">${p.priceFrom ? '<span class="price-from">From</span> ' : ''}${rupees(p.price)}</div>
+          <div class="product-price${p.inStock ? ' available' : ''}">${rupees(p.price)}</div>
         </div>
       </a>
-      <div class="product-info">${action}</div>
+      <div class="product-info">${chips(p)}${action}</div>
     </div>`;
   }
 
