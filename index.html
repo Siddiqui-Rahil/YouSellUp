@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>YouSellUp</title>
+<link rel="icon" type="image/svg+xml" href="/media/logo.svg">
+<link rel="apple-touch-icon" href="/media/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@500;600;700&family=Poppins:wght@300;400;500;600&display=swap" rel="stylesheet">
+<script src="/js/store.js"></script>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<header>
+  <div class="logo">YouSellUp</div>
+  <nav>
+    <a href="#collection">Shop</a>
+    <a href="#story">Our Story</a>
+    <a href="#contact">Contact</a>
+    <a href="cart.html" id="navCartLink">Cart</a>
+    <a href="account.html" id="navAccountLink">Login</a>
+  </nav>
+</header>
+
+<!-- ================= HERO CAROUSEL ================= -->
+<section class="hero" style="padding:0;">
+  <div class="slide active" data-cms-bg="hero_image_1" style="background:linear-gradient(135deg,#e8defa,#fde9f1);"></div>
+  <div class="slide" data-cms-bg="hero_image_2" style="background:linear-gradient(135deg,#cdb9f0,#f9d9e6);"></div>
+  <div class="slide" data-cms-bg="hero_image_3" style="background:linear-gradient(135deg,#dfe8fb,#e8defa);"></div>
+  <div class="slide" data-cms-bg="hero_image_4" style="background:linear-gradient(135deg,#fbeedb,#f3c6d8);"></div>
+
+  <div class="hero-caption">
+    <h1 data-cms="hero_title">Welcome</h1>
+    <p data-cms="hero_subtitle">Discover our latest products.</p>
+    <a href="#collection" class="btn" data-cms="hero_button">Shop now</a>
+  </div>
+
+  <div class="dots">
+    <span class="dot active" data-index="0"></span>
+    <span class="dot" data-index="1"></span>
+    <span class="dot" data-index="2"></span>
+    <span class="dot" data-index="3"></span>
+  </div>
+</section>
+
+<!-- ================= STORY / CIRCLE PHOTO ================= -->
+<section class="story" id="story">
+  <div class="circle-photo">
+    <img src="media/story.svg" alt="YouSellUp" data-cms-img="story_image">
+  </div>
+  <div class="story-text">
+    <h2 data-cms="story_title">About us</h2>
+    <p data-cms="story_text">Tell your customers who you are, what you sell and why they will love it.</p>
+    <a href="#collection" class="btn" data-cms="story_button">Shop the collection</a>
+  </div>
+</section>
+
+<!-- ================= PLP ================= -->
+<section id="collection">
+  <h2 class="section-title" data-cms="shop_title">Our products</h2>
+  <p class="section-sub" data-cms="shop_subtitle">Browse everything we have in stock.</p>
+
+  <nav class="category-bar" id="categoryBar" aria-label="Product categories"></nav>
+
+  <div class="plp-grid" id="plpGrid">
+    <p class="cart-empty">Loading the collection…</p>
+  </div>
+</section>
+
+<!-- ================= CONTACT ================= -->
+<section class="contact" id="contact">
+  <h2 class="section-title" data-cms="contact_title">Get in Touch</h2>
+  <p class="contact-sub" data-cms="contact_text">Questions about an order or a product? Write to us and we will get back to you.</p>
+
+  <div class="contact-links">
+    <a class="contact-link" href="mailto:hello@example.com" data-cms-mailto="contact_email">
+      <span class="icon">
+        <svg viewBox="0 0 24 24"><path d="M12 13.5L2 6.5V18a2 2 0 002 2h16a2 2 0 002-2V6.5l-10 7zM22 4H2a2 2 0 00-2 2v.5l12 8.5 12-8.5V6a2 2 0 00-2-2z"/></svg>
+      </span>
+      <span data-cms="contact_email">hello@example.com</span>
+    </a>
+    <a class="contact-link" href="https://instagram.com/" data-cms-instagram="contact_instagram" target="_blank" rel="noopener">
+      <span class="icon">
+        <svg viewBox="0 0 24 24"><path d="M12 2c2.7 0 3 .01 4.1.06 1.1.05 1.8.22 2.4.46.7.27 1.2.6 1.7 1.1.5.5.9 1 1.1 1.7.24.6.4 1.3.46 2.4.05 1.1.06 1.4.06 4.1s-.01 3-.06 4.1c-.05 1.1-.22 1.8-.46 2.4-.27.7-.6 1.2-1.1 1.7-.5.5-1 .9-1.7 1.1-.6.24-1.3.4-2.4.46-1.1.05-1.4.06-4.1.06s-3-.01-4.1-.06c-1.1-.05-1.8-.22-2.4-.46-.7-.27-1.2-.6-1.7-1.1-.5-.5-.9-1-1.1-1.7-.24-.6-.4-1.3-.46-2.4C2.01 15 2 14.7 2 12s.01-3 .06-4.1c.05-1.1.22-1.8.46-2.4.27-.7.6-1.2 1.1-1.7.5-.5 1-.9 1.7-1.1.6-.24 1.3-.4 2.4-.46C9 2.01 9.3 2 12 2zm0 1.8c-2.6 0-2.9.01-3.9.06-.9.04-1.4.19-1.7.32-.4.16-.7.35-1 .65-.3.3-.5.6-.65 1-.13.35-.28.85-.32 1.75-.05 1-.06 1.3-.06 3.9s.01 2.9.06 3.9c.04.9.19 1.4.32 1.75.16.4.35.7.65 1 .3.3.6.5 1 .65.35.13.85.28 1.75.32 1 .05 1.3.06 3.9.06s2.9-.01 3.9-.06c.9-.04 1.4-.19 1.75-.32.4-.16.7-.35 1-.65.3-.3.5-.6.65-1 .13-.35.28-.85.32-1.75.05-1 .06-1.3.06-3.9s-.01-2.9-.06-3.9c-.04-.9-.19-1.4-.32-1.75-.16-.4-.35-.7-.65-1-.3-.3-.6-.5-1-.65-.35-.13-.85-.28-1.75-.32-1-.05-1.3-.06-3.9-.06zm0 3.5a4.7 4.7 0 110 9.4 4.7 4.7 0 010-9.4zm0 1.8a2.9 2.9 0 100 5.8 2.9 2.9 0 000-5.8zm5.9-2a1.1 1.1 0 11-2.2 0 1.1 1.1 0 012.2 0z"/></svg>
+      </span>
+      <span data-cms-handle="contact_instagram">@instagram</span>
+    </a>
+  </div>
+
+  <footer>
+    <span data-cms="footer_text">&copy; YouSellUp. All rights reserved.</span>
+  </footer>
+</section>
+
+<!-- ================= NOTIFY ME MODAL ================= -->
+<div class="modal-overlay" id="notifyModal">
+  <div class="modal-box">
+    <button class="modal-close" id="notifyClose" aria-label="Close">&times;</button>
+    <h3>Notify Me</h3>
+    <span class="modal-product" id="notifyProductName">Product Name</span>
+    <p class="modal-copy">This product is currently sold out. Leave your email and we'll let you know the moment it's back in stock.</p>
+    <form id="notifyForm">
+      <input type="email" id="notifyEmail" placeholder="you@example.com" required>
+      <button type="submit" class="btn">Notify Me</button>
+    </form>
+    <p class="modal-success" id="notifySuccess">Thanks! We'll email you as soon as it's back in stock.</p>
+  </div>
+</div>
+
+<script src="js/auth.js"></script>
+<script src="js/main.js"></script>
+<script src="js/shop.js"></script>
+<script src="js/cms.js"></script>
+<script src="/js/nav.js"></script>
+</body>
+</html>

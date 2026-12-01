@@ -1,0 +1,23 @@
+{
+  "name": "yousellup",
+  "version": "1.0.0",
+  "private": true,
+  "description": "YouSellUp \u2014 multi-tenant store platform: static storefront + Vercel serverless API on shared Supabase Postgres, tenants separated by company_id",
+  "scripts": {
+    "init-db": "node scripts/init-db.js",
+    "seed": "node scripts/seed-products.js",
+    "local": "sh scripts/dev-local.sh"
+  },
+  "dependencies": {
+    "@supabase/ssr": "^0.12.7",
+    "@supabase/supabase-js": "^2.119.2",
+    "bcryptjs": "^2.4.3",
+    "express": "^4.19.2",
+    "express-rate-limit": "^7.4.0",
+    "express-session": "^1.18.0",
+    "helmet": "^7.1.0",
+    "nodemailer": "^6.10.1",
+    "pg": "^8.13.0",
+    "razorpay": "^2.9.8"
+  }
+}

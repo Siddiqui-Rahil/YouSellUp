@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>YouSellUp — Launch your online store</title>
+<meta name="description" content="Create your own online store in minutes: products, stock, payments and delivery in one place.">
+<link rel="icon" type="image/svg+xml" href="/media/logo.svg">
+<link rel="apple-touch-icon" href="/media/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@500;600;700&family=Poppins:wght@300;400;500;600&display=swap" rel="stylesheet">
+<script src="/js/store.js"></script>
+<link rel="stylesheet" href="/css/style.css">
+<style>
+  .pf-hero{padding:170px 6% 80px; text-align:center; background:linear-gradient(135deg,#e8defa,#fde9f1);}
+  .pf-hero h1{font-size:clamp(2rem,5vw,3.4rem); max-width:760px; margin:0 auto 16px; line-height:1.15;}
+  .pf-hero p{max-width:560px; margin:0 auto 30px; color:#5c5349;}
+  .pf-hero .btn{display:inline-block;}
+  .pf-section{padding:80px 6%;}
+  .pf-section h2{text-align:center; font-size:1.9rem; margin-bottom:36px;}
+  .pf-steps{display:grid; grid-template-columns:repeat(auto-fit,minmax(230px,1fr)); gap:24px; max-width:960px; margin:0 auto;}
+  .pf-step{background:#fff; border:1px solid var(--line); padding:28px 24px;}
+  .pf-step b{display:block; font-family:'Playfair Display',serif; font-size:1.6rem; color:var(--rust); margin-bottom:6px;}
+  .pf-step p{font-size:0.9rem; color:#5c5349;}
+  .pf-start{background:var(--cream-dark); padding:80px 6% 100px;}
+  .pf-start .auth-card{margin:0 auto; max-width:460px;}
+  .pf-tabs{display:flex; margin-bottom:24px; border-bottom:1px solid var(--line);}
+  .pf-tabs button{flex:1; background:none; border:none; padding:12px; cursor:pointer; font-family:inherit; font-size:0.85rem; letter-spacing:1px; text-transform:uppercase; color:#8a8074; border-bottom:2px solid transparent;}
+  .pf-tabs button.active{color:var(--ink); border-bottom-color:var(--rust);}
+  .pf-store{display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; border:1px solid var(--line); padding:14px 16px; margin-bottom:12px; background:var(--cream);}
+  .pf-store b{display:block;}
+  .pf-store small{color:#8a8074; word-break:break-all;}
+  .pf-store .pf-links a{margin-left:14px; font-size:0.8rem; color:var(--rust); font-weight:600;}
+  .pf-store .pf-links a:hover{text-decoration:underline;}
+  .pf-addr{display:flex; align-items:stretch;}
+  .pf-addr input{flex:1; min-width:0;}
+  .pf-addr span{display:flex; align-items:center; padding:0 12px; border:1px solid var(--line); border-left:0; background:#fff; font-size:0.8rem; color:#8a8074; white-space:nowrap;}
+  .pf-hint{font-size:0.78rem; margin-top:6px; min-height:1.2em; color:#8a8074;}
+  .pf-hint.bad{color:#b0406a;} .pf-hint.good{color:#3d8a5a;}
+  .pf-muted{color:#8a8074; font-size:0.85rem; text-align:center; margin:10px 0 20px;}
+  .pf-foot{text-align:center; padding:30px 6%; font-size:0.8rem; color:#8a8074;}
+  [hidden]{display:none !important;}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo"><a href="/platform.html">YouSellUp</a></div>
+  <nav>
+    <a href="#how">How it works</a>
+    <a href="#start" id="navStart">Get started</a>
+    <a href="#" id="navLogout" hidden>Log out</a>
+  </nav>
+</header>
+
+<section class="pf-hero">
+  <h1>Launch your own online store in minutes</h1>
+  <p>Sign up, name your store and start selling. Products, stock, payments, delivery and your own storefront address, all in one place.</p>
+  <a href="#start" class="btn">Create your store</a>
+</section>
+
+<section class="pf-section" id="how">
+  <h2>How it works</h2>
+  <div class="pf-steps">
+    <div class="pf-step"><b>1</b><h3>Create an account</h3><p>Sign up with your email. You can run several stores from one account.</p></div>
+    <div class="pf-step"><b>2</b><h3>Name your store</h3><p>Pick a store name and an address like <em>your-store</em>.<span class="pf-domain"></span> You can connect your own domain later.</p></div>
+    <div class="pf-step"><b>3</b><h3>Add products &amp; start selling</h3><p>Open your admin to add products, photos and prices, then connect your own payment account.</p></div>
+  </div>
+</section>
+
+<section class="pf-start" id="start">
+  <div class="auth-card">
+    <!-- logged out -->
+    <div id="viewAuth">
+      <h1>Get started</h1>
+      <p class="auth-sub">Create an account to open your store.</p>
+      <div class="pf-tabs" role="tablist">
+        <button type="button" class="active" data-mode="signup">Sign up</button>
+        <button type="button" data-mode="login">Log in</button>
+      </div>
+      <p class="auth-error" id="authError"></p>
+      <form id="authForm">
+        <div class="auth-field" data-only="signup"><label for="aName">Your name</label><input type="text" id="aName" autocomplete="name" maxlength="100"></div>
+        <div class="auth-field"><label for="aEmail">Email</label><input type="email" id="aEmail" autocomplete="email" required></div>
+        <div class="auth-field"><label for="aPass">Password</label><input type="password" id="aPass" autocomplete="new-password" required minlength="8"></div>
+        <div class="auth-field" data-only="signup"><label for="aPass2">Confirm password</label><input type="password" id="aPass2" autocomplete="new-password"></div>
+        <button type="submit" class="btn" id="authSubmit">Create account</button>
+      </form>
+    </div>
+
+    <!-- logged in -->
+    <div id="viewDash" hidden>
+      <h1>Your stores</h1>
+      <p class="auth-sub" id="dashHello"></p>
+      <div id="storeList"></div>
+      <p class="pf-muted" id="noStores">You don't have a store yet. Create your first one below.</p>
+      <h2 style="font-size:1.2rem;margin:26px 0 14px;">Create a store</h2>
+      <p class="auth-error" id="storeError"></p>
+      <form id="storeForm">
+        <div class="auth-field"><label for="sName">Store name</label><input type="text" id="sName" maxlength="60" required placeholder="e.g. Rose &amp; Co"></div>
+        <div class="auth-field">
+          <label for="sSlug">Store address</label>
+          <div class="pf-addr"><input type="text" id="sSlug" maxlength="40" required placeholder="rose-and-co" autocapitalize="off" spellcheck="false"><span class="pf-suffix"></span></div>
+          <p class="pf-hint" id="slugHint"></p>
+        </div>
+        <button type="submit" class="btn" id="storeSubmit">Create store</button>
+      </form>
+      <p class="auth-switch" style="margin-top:18px;">Log in to your store's admin with the <strong>same email and password</strong>.</p>
+    </div>
+  </div>
+</section>
+
+<div class="pf-foot">&copy; YouSellUp</div>
+
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  let csrf = '';
+  let mode = 'signup';
+  const host = location.host.replace(/^www\./, '');
+  document.querySelectorAll('.pf-domain').forEach((e) => { e.textContent = host; });
+  document.querySelector('.pf-suffix').textContent = '.' + host;
+
+  async function api(method, url, body) {
+    const res = await fetch(url, {
+      method, credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+      body: body === undefined ? undefined : JSON.stringify(body)
+    });
+    const data = await res.json().catch(() => ({}));
+    if (data.csrfToken) csrf = data.csrfToken;
+    if (!res.ok) { const e = new Error(data.error || 'Something went wrong. Please try again.'); e.status = res.status; throw e; }
+    return data;
+  }
+  const show = (el, msg) => { el.textContent = msg; el.classList.toggle('show', !!msg); };
+
+  // ---- sign up / log in ----
+  function setMode(m) {
+    mode = m;
+    document.querySelectorAll('.pf-tabs button').forEach((b) => b.classList.toggle('active', b.dataset.mode === m));
+    document.querySelectorAll('[data-only="signup"]').forEach((e) => { e.hidden = m !== 'signup'; });
+    $('authSubmit').textContent = m === 'signup' ? 'Create account' : 'Log in';
+    $('aPass').autocomplete = m === 'signup' ? 'new-password' : 'current-password';
+    show($('authError'), '');
+  }
+  document.querySelectorAll('.pf-tabs button').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
+  $('authForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    show($('authError'), '');
+    try {
+      if (!csrf) await api('GET', '/api/platform/csrf');
+      const body = { email: $('aEmail').value.trim(), password: $('aPass').value };
+      if (mode === 'signup') Object.assign(body, { name: $('aName').value.trim(), confirmPassword: $('aPass2').value });
+      const data = await api('POST', mode === 'signup' ? '/api/platform/signup' : '/api/platform/login', body);
+      $('aPass').value = $('aPass2').value = '';
+      showDash(data);
+    } catch (err) { show($('authError'), err.message); }
+  });
+
+  // ---- dashboard ----
+  function showDash(data) {
+    $('viewAuth').hidden = true;
+    $('viewDash').hidden = false;
+    $('navLogout').hidden = false;
+    $('navStart').textContent = 'My stores';
+    $('dashHello').textContent = 'Signed in as ' + data.owner.email;
+    renderStores(data.stores || []);
+  }
+  function renderStores(stores) {
+    $('noStores').hidden = stores.length > 0;
+    $('storeList').innerHTML = stores.map((s) => `
+      <div class="pf-store">
+        <div><b>${esc(s.name)}</b><small>${esc(s.url.replace(/^https?:\/\//, ''))}</small></div>
+        <div class="pf-links"><a href="${esc(s.url)}" target="_blank" rel="noopener">View store</a><a href="${esc(s.adminUrl)}" target="_blank" rel="noopener">Admin</a></div>
+      </div>`).join('');
+  }
+  $('navLogout').addEventListener('click', async (e) => {
+    e.preventDefault();
+    await api('POST', '/api/platform/logout').catch(() => {});
+    csrf = '';
+    $('viewDash').hidden = true; $('viewAuth').hidden = false; $('navLogout').hidden = true; $('navStart').textContent = 'Get started';
+  });
+
+  // ---- create a store ----
+  let slugTouched = false, slugTimer, slugOk = false;
+  const slugify = (s) => s.toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+  function checkSlug() {
+    clearTimeout(slugTimer);
+    const slug = $('sSlug').value.trim().toLowerCase();
+    const hint = $('slugHint');
+    if (!slug) { hint.textContent = ''; hint.className = 'pf-hint'; slugOk = false; return; }
+    hint.textContent = 'Checking…'; hint.className = 'pf-hint';
+    slugTimer = setTimeout(async () => {
+      try {
+        const r = await api('GET', '/api/platform/slug-check?slug=' + encodeURIComponent(slug));
+        if ($('sSlug').value.trim().toLowerCase() !== slug) return;
+        slugOk = r.available;
+        hint.textContent = r.available ? slug + '.' + host + ' is available' : r.reason;
+        hint.className = 'pf-hint ' + (r.available ? 'good' : 'bad');
+      } catch (err) { hint.textContent = ''; }
+    }, 300);
+  }
+  $('sName').addEventListener('input', () => { if (!slugTouched) { $('sSlug').value = slugify($('sName').value); checkSlug(); } });
+  $('sSlug').addEventListener('input', () => { slugTouched = true; checkSlug(); });
+  $('storeForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    show($('storeError'), '');
+    $('storeSubmit').disabled = true;
+    try {
+      const data = await api('POST', '/api/platform/stores', { name: $('sName').value.trim(), slug: $('sSlug').value.trim().toLowerCase() });
+      renderStores(data.stores);
+      $('sName').value = ''; $('sSlug').value = ''; $('slugHint').textContent = ''; slugTouched = false;
+    } catch (err) { show($('storeError'), err.message); }
+    $('storeSubmit').disabled = false;
+  });
+
+  // Already logged in?
+  api('GET', '/api/platform/me').then(showDash).catch(() => { api('GET', '/api/platform/csrf').catch(() => {}); });
+  setMode('signup');
+})();
+</script>
+</body>
+</html>

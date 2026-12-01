@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Login — YouSellUp</title>
+<link rel="icon" type="image/svg+xml" href="/media/logo.svg">
+<link rel="apple-touch-icon" href="/media/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@500;600;700&family=Poppins:wght@300;400;500;600&display=swap" rel="stylesheet">
+<script src="/js/store.js"></script>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<header>
+  <div class="logo"><a href="index.html">YouSellUp</a></div>
+  <nav>
+    <a href="index.html#collection">Shop</a>
+    <a href="index.html#story">Our Story</a>
+    <a href="index.html#contact">Contact</a>
+    <a href="cart.html" id="navCartLink">Cart</a>
+    <a href="account.html" id="navAccountLink">Login</a>
+  </nav>
+</header>
+
+<section class="auth-wrap">
+  <div class="auth-card">
+    <h1>Welcome Back</h1>
+    <p class="auth-sub">Log in to your YouSellUp account.</p>
+
+    <p class="auth-error" id="loginError"></p>
+
+    <form id="loginForm">
+      <div class="auth-field">
+        <label for="email">Email</label>
+        <input type="email" id="email" name="email" autocomplete="email" required>
+      </div>
+      <div class="auth-field">
+        <label for="password">Password</label>
+        <input type="password" id="password" name="password" autocomplete="current-password" required>
+      </div>
+      <button type="submit" class="btn">Log In</button>
+    </form>
+
+    <p class="auth-switch">New to YouSellUp? <a href="signup.html">Create an account</a></p>
+  </div>
+</section>
+
+<script src="js/auth.js"></script>
+<script>
+  const loginForm = document.getElementById('loginForm');
+  const loginError = document.getElementById('loginError');
+
+  loginForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    loginError.classList.remove('show');
+
+    const email = document.getElementById('email').value.trim();
+    const password = document.getElementById('password').value;
+
+    try {
+      const res = await fetch('/api/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ email, password })
+      });
+      const data = await res.json();
+
+      if (!res.ok) {
+        loginError.textContent = data.error || 'Something went wrong. Please try again.';
+        loginError.classList.add('show');
+        return;
+      }
+
+      window.location.href = 'account.html';
+    } catch (err) {
+      loginError.textContent = 'Could not reach the server. Is the backend running (npm start in /server)?';
+      loginError.classList.add('show');
+    }
+  });
+</script>
+<script src="/js/nav.js"></script>
+</body>
+</html>

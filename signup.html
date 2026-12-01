@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Create Account — YouSellUp</title>
+<link rel="icon" type="image/svg+xml" href="/media/logo.svg">
+<link rel="apple-touch-icon" href="/media/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@500;600;700&family=Poppins:wght@300;400;500;600&display=swap" rel="stylesheet">
+<script src="/js/store.js"></script>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<header>
+  <div class="logo"><a href="index.html">YouSellUp</a></div>
+  <nav>
+    <a href="index.html#collection">Shop</a>
+    <a href="index.html#story">Our Story</a>
+    <a href="index.html#contact">Contact</a>
+    <a href="cart.html" id="navCartLink">Cart</a>
+    <a href="account.html" id="navAccountLink">Login</a>
+  </nav>
+</header>
+
+<section class="auth-wrap">
+  <div class="auth-card">
+    <h1>Create Account</h1>
+    <p class="auth-sub">Join YouSellUp to save your details and track enquiries.</p>
+
+    <p class="auth-error" id="signupError"></p>
+
+    <form id="signupForm">
+      <div class="auth-field">
+        <label for="name">Full name</label>
+        <input type="text" id="name" name="name" autocomplete="name" required>
+      </div>
+      <div class="auth-field">
+        <label for="email">Email</label>
+        <input type="email" id="email" name="email" autocomplete="email" required>
+      </div>
+      <div class="auth-field">
+        <label for="password">Password</label>
+        <input type="password" id="password" name="password" autocomplete="new-password" minlength="8" maxlength="72" required>
+      </div>
+      <div class="auth-field">
+        <label for="confirmPassword">Confirm password</label>
+        <input type="password" id="confirmPassword" name="confirmPassword" autocomplete="new-password" minlength="8" maxlength="72" required>
+      </div>
+      <div class="auth-field">
+        <label>Delivery address <span class="auth-optional">(optional — can add later at checkout)</span></label>
+        <div id="signupAddress"></div>
+      </div>
+      <button type="submit" class="btn">Create Account</button>
+    </form>
+
+    <p class="auth-switch">Already have an account? <a href="login.html">Log in</a></p>
+  </div>
+</section>
+
+<script src="js/auth.js"></script>
+<script src="js/address.js"></script>
+<script>
+  const signupForm = document.getElementById('signupForm');
+  const signupError = document.getElementById('signupError');
+  document.getElementById('signupAddress').innerHTML = ffAddressFields('signup');
+
+  signupForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    signupError.classList.remove('show');
+
+    const name = document.getElementById('name').value.trim();
+    const email = document.getElementById('email').value.trim();
+    const password = document.getElementById('password').value;
+    const confirmPassword = document.getElementById('confirmPassword').value;
+    const address = ffReadAddress('signup');
+
+    if (password !== confirmPassword) {
+      signupError.textContent = 'Passwords do not match.';
+      signupError.classList.add('show');
+      return;
+    }
+
+    if (!ffAddressIsEmpty(address)) {
+      const addrError = ffValidateAddress(address);
+      if (addrError) {
+        signupError.textContent = addrError;
+        signupError.classList.add('show');
+        return;
+      }
+    }
+
+    try {
+      const res = await fetch('/api/signup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ name, email, password, confirmPassword, address })
+      });
+      const data = await res.json();
+
+      if (!res.ok) {
+        signupError.textContent = data.error || 'Something went wrong. Please try again.';
+        signupError.classList.add('show');
+        return;
+      }
+
+      window.location.href = 'account.html';
+    } catch (err) {
+      signupError.textContent = 'Could not reach the server. Is the backend running (npm start in /server)?';
+      signupError.classList.add('show');
+    }
+  });
+</script>
+<script src="/js/nav.js"></script>
+</body>
+</html>

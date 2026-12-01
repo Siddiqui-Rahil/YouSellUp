@@ -1,0 +1,2125 @@
+// YouSellUp backend — multi-tenant, Vercel serverless deployment.
+//
+// Many stores share this one app and one database. The store for a request is
+// worked out from the hostname (see _lib/tenant.js); every table has a company_id
+// and every query below filters on companyId().
+//
+// One Express app run as a single Vercel serverless function, talking to
+// Supabase Postgres (a serverless function's disk is ephemeral, so nothing
+// persists locally).
+//
+// vercel.json rewrites every /api/* request to this function; Express's own
+// router below still sees the original path (e.g. /api/login).
+const crypto = require('crypto');
+const express = require('express');
+const session = require('express-session');
+const bcrypt = require('bcryptjs');
+const helmet = require('helmet');
+const rateLimit = require('express-rate-limit');
+const { sql, query, transaction } = require('./_lib/db');
+const PgSessionStore = require('./_lib/pgSessionStore');
+const { getProduct, getProducts, getProductBySlug, listCatalog, listAll } = require('./_lib/catalog');
+const { sendOrderConfirmation, sendShippedEmail } = require('./_lib/email');
+const { checkPincode, hasToken } = require('./_lib/delhivery');
+const { runWith, companyId, currentCompany, resolveHost, getConfig, saveConfig, forgetCompany, platformDomain, CONFIG_FIELDS } = require('./_lib/tenant');
+const registerPlatform = require('./_lib/platform');
+const { FIELDS: CMS_FIELDS, BY_KEY: CMS_BY_KEY } = require('./_lib/cms');
+const { shippingForStateCode, getShippingCharges, saveShippingCharges, MAX_CHARGE } = require('./_lib/shipping');
+const Razorpay = require('razorpay');
+const { isEmptyAddress, parseAddress, serializeAddress, addressParts, formatAddress, STATE_BY_CODE } = require('./_lib/address');
+
+// The customer doesn't pick a state: fill it in from the state Delhivery
+// reports for the PIN code (left blank if that can't be determined).
+async function fillState(value) {
+  if (value.state) return value;
+  const r = await checkPincode(value.pincode);
+  const state = r && STATE_BY_CODE[r.stateCode];
+  return state ? { ...value, state } : value;
+}
+
+const app = express();
+const ON_VERCEL = !!process.env.VERCEL;
+const IS_PROD = process.env.NODE_ENV === 'production' || ON_VERCEL;
+
+// Refuse to sign sessions with a secret anyone can read in the repo. Answer
+// every request with a clear JSON error instead of crashing the function.
+const MISSING_ENV = [];
+if (ON_VERCEL && !process.env.SESSION_SECRET) MISSING_ENV.push('SESSION_SECRET');
+if (!process.env.SUPABASE_DB_URL && !(process.env.SUPABASE_DB_HOST && process.env.SUPABASE_DB_USER && process.env.SUPABASE_DB_PASSWORD)) {
+  MISSING_ENV.push('SUPABASE_DB_HOST / SUPABASE_DB_USER / SUPABASE_DB_PASSWORD');
+}
+if (MISSING_ENV.length) {
+  app.use((req, res) => res.status(500).json({
+    error: 'Server is not configured: missing ' + MISSING_ENV.join(', ') + '. Add them in Vercel → Project Settings → Environment Variables, then redeploy.'
+  }));
+  module.exports = app;
+  return;
+}
+if (!ON_VERCEL && !process.env.SESSION_SECRET) {
+  console.warn('Using a dev-only session secret. Set SESSION_SECRET before deploying.');
+}
+
+if (ON_VERCEL) app.set('trust proxy', 1); // behind Vercel's edge network
+
+// Wraps an async route handler so a rejected promise becomes a clean 500
+// instead of an unhandled rejection (Express 4 doesn't do this for you).
+function ah(fn) {
+  return (req, res, next) => {
+    Promise.resolve(fn(req, res, next)).catch((err) => {
+      console.error(err);
+      if (!res.headersSent) res.status(500).json({ error: 'Something went wrong. Please try again.' });
+    });
+  };
+}
+
+// NOTE: this site's pages use inline <script> blocks (not a build step /
+// bundler), so scriptSrc has to allow 'unsafe-inline' or every page breaks.
+// This CSP still blocks loading script/style/fonts/images from any
+// *external* attacker-controlled domain, and the httpOnly session cookie
+// can't be read by injected JS either way — real defense-in-depth still
+// comes from escaping output (done throughout) rather than from this header.
+app.use(helmet({
+  contentSecurityPolicy: {
+    directives: {
+      defaultSrc: ["'self'"],
+      styleSrc: ["'self'", 'https://fonts.googleapis.com', "'unsafe-inline'"],
+      fontSrc: ["'self'", 'https://fonts.gstatic.com'],
+      scriptSrc: ["'self'", "'unsafe-inline'"],
+      imgSrc: ["'self'", 'data:'],
+      connectSrc: ["'self'"]
+    }
+  }
+}));
+
+// rawBody is kept so the Razorpay webhook signature can be checked against the exact bytes sent.
+const keepRawBody = (req, res, buf) => { req.rawBody = buf; };
+const smallJson = express.json({ limit: '100kb', verify: keepRawBody });
+const photoJson = express.json({ limit: '4.4mb', verify: keepRawBody }); // admin photo uploads (base64)
+app.use((req, res, next) => (/^\/api\/admin\/(products\/\d+\/images|images\/\d+\/replace|site-image\/[a-z0-9_]+)$/.test(req.path) ? photoJson : smallJson)(req, res, next));
+app.use(session({
+  store: new PgSessionStore(),
+  name: 'ys.sid',
+  secret: process.env.SESSION_SECRET || 'ys-dev-secret-change-me',
+  resave: false,
+  saveUninitialized: false,
+  cookie: {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: IS_PROD,
+    maxAge: 7 * 24 * 60 * 60 * 1000 // 7 days
+  }
+}));
+
+// ---------- Which store is this request for? ----------
+// Decided by hostname (see _lib/tenant.js). It runs after body parsing and the
+// session on purpose: AsyncLocalStorage context is lost across body-parser's
+// stream callbacks, so the store is only set once those are done, and from then
+// on every helper can call companyId().
+//   platform host → only /api/platform/* and /api/store
+//   store host    → everything else, scoped to that store
+app.use(ah(async (req, res, next) => {
+  const found = await resolveHost(req);
+  const platformPath = req.path === '/api/store' || req.path.startsWith('/api/platform/');
+  if (found.platform) {
+    if (!platformPath) return res.status(404).json({ error: 'There is no store at this address.' });
+    req.platformHost = true;
+    return next();
+  }
+  const company = found.company;
+  if (!company || company.status !== 'active' || req.path.startsWith('/api/platform/')) {
+    return res.status(404).json({ error: 'This store does not exist or is not available.' });
+  }
+  // A session belongs to one store. If this one was made for another (or before
+  // stores existed), drop whatever it was carrying — login, cart, orders.
+  const s = req.session;
+  if (s.companyId !== company.id && (s.userId || s.ownerId || s.cart || s.guestOrderIds || s.pendingOrderId)) {
+    for (const k of ['userId', 'ownerId', 'cart', 'guestOrderIds', 'pendingOrderId', 'csrfToken']) delete s[k];
+  }
+  return runWith(company, next);
+}));
+
+app.get('/api/store', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  if (req.platformHost) return res.json({ platform: true });
+  const c = currentCompany();
+  res.json({ platform: false, store: { name: c.name, slug: c.slug } });
+});
+
+// ---------- CSRF (synchronizer token pattern) ----------
+function ensureCsrfToken(req) {
+  if (!req.session.csrfToken) {
+    req.session.csrfToken = crypto.randomBytes(24).toString('hex');
+  }
+  if (currentCompany()) req.session.companyId = currentCompany().id; // a session only ever belongs to one store
+  return req.session.csrfToken;
+}
+
+function requireCsrf(req, res, next) {
+  const token = req.get('X-CSRF-Token');
+  if (!token || !req.session.csrfToken || token !== req.session.csrfToken) {
+    return res.status(403).json({ error: 'Could not verify request. Please refresh the page and try again.' });
+  }
+  next();
+}
+
+// ---------- Rate limiting on auth endpoints ----------
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many attempts. Please try again in a few minutes.' }
+});
+
+const lightLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 100,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many requests. Please try again in a few minutes.' }
+});
+const checkoutLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 15,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many orders from this connection. Please try again in a few minutes.' }
+});
+
+registerPlatform(app, { ah, authLimiter, lightLimiter, requireCsrf, ensureCsrfToken });
+
+// ---------- Data access (Postgres via Supabase) ----------
+
+async function findUserByEmail(email) {
+  const { rows } = await sql`SELECT * FROM users WHERE company_id = ${companyId()} AND email = ${email}`;
+  return rows[0] || null;
+}
+
+// Who to email about an order: the address given at checkout (if any),
+// under the customer's name.
+async function orderContact(order) {
+  if (!order.user_id) return { name: order.guest_name, email: order.guest_email };
+  const u = await findUserById(order.user_id);
+  return { name: u ? u.name : '', email: order.guest_email || null };
+}
+
+async function findUserById(id) {
+  const { rows } = await sql`SELECT id, name, email, address, cart, is_admin, created_at FROM users WHERE company_id = ${companyId()} AND id = ${id}`;
+  return rows[0] || null;
+}
+
+async function insertUser(name, email, passwordHash, address) {
+  const { rows } = await sql`
+    INSERT INTO users (company_id, name, email, password_hash, address)
+    VALUES (${companyId()}, ${name}, ${email}, ${passwordHash}, ${address})
+    RETURNING id, name, email, address, cart, created_at
+  `;
+  return rows[0];
+}
+
+async function updateAddress(userId, address) {
+  await sql`UPDATE users SET address = ${address} WHERE id = ${userId} AND company_id = ${companyId()}`;
+}
+
+async function writeCart(userId, productIds) {
+  await sql`UPDATE users SET cart = ${JSON.stringify(productIds)} WHERE id = ${userId} AND company_id = ${companyId()}`;
+}
+
+async function findOrdersByUser(userId) {
+  const { rows } = await sql`SELECT * FROM orders WHERE company_id = ${companyId()} AND user_id = ${userId} AND status = 'paid' ORDER BY created_at DESC`;
+  return rows;
+}
+
+async function findOrderById(id, userId) {
+  const numericId = parseInt(id, 10);
+  if (Number.isNaN(numericId)) return null;
+  const { rows } = await sql`SELECT * FROM orders WHERE company_id = ${companyId()} AND id = ${numericId} AND user_id = ${userId} AND status = 'paid'`;
+  return rows[0] || null;
+}
+
+function publicUser(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    name: row.name,
+    email: row.email,
+    address: formatAddress(row.address),
+    addressParts: addressParts(row.address),
+    isAdmin: !!row.is_admin,
+    createdAt: row.created_at
+  };
+}
+
+function publicOrder(row) {
+  return {
+    id: row.id,
+    items: JSON.parse(row.items),
+    subtotal: Number(row.total) - Number(row.shipping || 0), // items only
+    shipping: Number(row.shipping || 0),                     // delivery charge
+    total: row.total,                                        // what was paid: items + delivery
+    address: row.address,
+    phone: row.phone || null,
+    status: row.status,
+    createdAt: row.created_at
+  };
+}
+
+function requireAuth(req, res, next) {
+  if (!req.session.userId) return res.status(401).json({ error: 'You need to be logged in.' });
+  next();
+}
+
+// ---------- Cart helpers ----------
+// Cart is stored as a JSON array of product_id strings on the user row —
+// a repeated id represents quantity > 1. Kept deliberately simple rather
+// than a separate cart_items table.
+async function readCart(userId) {
+  const row = await findUserById(userId);
+  if (!row || !row.cart) return [];
+  try {
+    const arr = JSON.parse(row.cart);
+    return Array.isArray(arr) ? arr : [];
+  } catch {
+    return [];
+  }
+}
+
+// Logged-in users keep their cart on their account row; guests keep it in
+// their session. Both are the same flat list of product ids.
+const MAX_CART_ITEMS = 100;
+async function readCartFor(req) {
+  if (req.session.userId) return readCart(req.session.userId);
+  const arr = req.session.cart;
+  return Array.isArray(arr) ? arr.filter((id) => typeof id === 'string') : [];
+}
+async function writeCartFor(req, productIds) {
+  if (req.session.userId) return writeCart(req.session.userId, productIds);
+  req.session.cart = productIds;
+}
+
+// Turns a flat list of product ids into priced, named line items using the
+// server-side catalog — never trust a price the browser sends us.
+async function summarizeCart(productIds) {
+  const counts = new Map();
+  productIds.forEach((id) => counts.set(id, (counts.get(id) || 0) + 1));
+  const catalog = await getProducts([...counts.keys()]);
+
+  const items = [];
+  let totalPaise = 0; // whole paise, so prices like 199.50 add up exactly
+
+  counts.forEach((qty, productId) => {
+    const product = catalog.get(productId);
+    if (!product || product.price == null) return; // silently drop stale/unknown/hidden products
+    const linePaise = Math.round(product.price * 100) * qty;
+    totalPaise += linePaise;
+    items.push({
+      productId,
+      slug: product.slug,
+      name: product.name,
+      price: product.price,
+      image: product.image,
+      qty,
+      lineTotal: linePaise / 100
+    });
+  });
+
+  return { items, total: totalPaise / 100 };
+}
+
+// ---------- Auth API ----------
+const MAX_PASSWORD_BYTES = 72; // bcrypt silently ignores anything past 72 bytes
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// Compared against when the email is unknown, so "no such user" costs the
+// same time as "wrong password" and login timing doesn't reveal which emails exist.
+const DUMMY_HASH = bcrypt.hashSync('ff-dummy-password', 10);
+
+// Issues a fresh session id on login/signup (prevents session fixation).
+// A guest's cart and order ids are carried over into the new session/account.
+async function startSession(req, userId) {
+  const guestCart = Array.isArray(req.session.cart) ? req.session.cart : [];
+  const guestOrderIds = Array.isArray(req.session.guestOrderIds) ? req.session.guestOrderIds : [];
+  await new Promise((resolve, reject) => {
+    req.session.regenerate((err) => (err ? reject(err) : resolve()));
+  });
+  req.session.userId = userId;
+  req.session.companyId = companyId();
+  if (guestOrderIds.length) req.session.guestOrderIds = guestOrderIds;
+  if (guestCart.length) {
+    const merged = (await readCart(userId)).concat(guestCart).slice(0, MAX_CART_ITEMS);
+    await writeCart(userId, merged);
+  }
+}
+
+app.post('/api/signup', authLimiter, ah(async (req, res) => {
+  const { name, email, password, confirmPassword, address } = req.body || {};
+
+  if (typeof name !== 'string' || typeof email !== 'string' || typeof password !== 'string'
+      || !name.trim() || !email.trim() || !password) {
+    return res.status(400).json({ error: 'Name, email and password are required.' });
+  }
+  if (password !== confirmPassword) {
+    return res.status(400).json({ error: 'Passwords do not match.' });
+  }
+  if (password.length < 8) {
+    return res.status(400).json({ error: 'Password must be at least 8 characters.' });
+  }
+  if (Buffer.byteLength(password) > MAX_PASSWORD_BYTES) {
+    return res.status(400).json({ error: 'Password is too long (max 72 characters).' });
+  }
+
+  const normalizedEmail = email.toLowerCase().trim();
+  const trimmedName = name.trim();
+  let storedAddress = null;
+  if (!isEmptyAddress(address)) {
+    const parsed = parseAddress(address);
+    if (parsed.error) return res.status(400).json({ error: parsed.error });
+    storedAddress = serializeAddress(await fillState(parsed.value));
+  }
+  if (!EMAIL_RE.test(normalizedEmail) || normalizedEmail.length > 254) {
+    return res.status(400).json({ error: 'Please enter a valid email address.' });
+  }
+  if (trimmedName.length > 100) {
+    return res.status(400).json({ error: 'Name is too long.' });
+  }
+
+  if (await findUserByEmail(normalizedEmail)) {
+    return res.status(409).json({ error: 'An account with this email already exists.' });
+  }
+
+  const passwordHash = await bcrypt.hash(password, 10);
+  let user;
+  try {
+    user = await insertUser(trimmedName, normalizedEmail, passwordHash, storedAddress);
+  } catch (err) {
+    // Two simultaneous signups with the same email: the UNIQUE constraint wins.
+    if (err.code === '23505') {
+      return res.status(409).json({ error: 'An account with this email already exists.' });
+    }
+    throw err;
+  }
+
+  await startSession(req, user.id);
+  res.json({ user: publicUser(user), csrfToken: ensureCsrfToken(req) });
+}));
+
+app.post('/api/login', authLimiter, ah(async (req, res) => {
+  const { email, password } = req.body || {};
+
+  if (typeof email !== 'string' || typeof password !== 'string' || !email || !password) {
+    return res.status(400).json({ error: 'Email and password are required.' });
+  }
+
+  const normalizedEmail = email.toLowerCase().trim().slice(0, 254);
+  const ip = String(req.ip || '').slice(0, 64);
+
+  // Throttle guessing across all serverless instances: too many recent failures
+  // from this address, or against this account, and we don't even check the password.
+  const recent = (await query(
+    `SELECT count(*) FILTER (WHERE ip = $1)::int AS by_ip, count(*) FILTER (WHERE email = $2)::int AS by_email
+       FROM auth_attempts WHERE company_id = $3 AND created_at > now() - interval '15 minutes' AND (ip = $1 OR email = $2)`,
+    [ip, normalizedEmail, companyId()]
+  )).rows[0];
+  if (recent.by_ip >= 10 || recent.by_email >= 30) {
+    return res.status(429).json({ error: 'Too many failed attempts. Please try again in 15 minutes.' });
+  }
+
+  const row = await findUserByEmail(normalizedEmail);
+  const ok = await bcrypt.compare(password, row ? row.password_hash : DUMMY_HASH);
+
+  if (!row || !ok) {
+    await query('INSERT INTO auth_attempts (company_id, email, ip) VALUES ($1, $2, $3)', [companyId(), normalizedEmail, ip]);
+    if (Math.random() < 0.05) await query("DELETE FROM auth_attempts WHERE created_at < now() - interval '1 day'");
+    return res.status(401).json({ error: 'Invalid email or password.' });
+  }
+  await query('DELETE FROM auth_attempts WHERE company_id = $1 AND email = $2', [companyId(), normalizedEmail]);
+
+  await startSession(req, row.id);
+  res.json({ user: publicUser(row), csrfToken: ensureCsrfToken(req) });
+}));
+
+app.post('/api/logout', (req, res) => {
+  req.session.destroy(() => {
+    res.clearCookie('ys.sid');
+    res.json({ ok: true });
+  });
+});
+
+app.get('/api/me', ah(async (req, res) => {
+  if (!req.session.userId) return res.status(401).json({ user: null });
+  const row = await findUserById(req.session.userId);
+  if (!row) return res.status(401).json({ user: null });
+  res.json({ user: publicUser(row), csrfToken: ensureCsrfToken(req) });
+}));
+
+// Guests have no login to hand them a CSRF token, so the browser fetches one
+// (and with it a session) only when it's about to change something.
+app.get('/api/csrf', lightLimiter, (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json({ csrfToken: ensureCsrfToken(req) });
+});
+
+// ---------- "Notify me" requests ----------
+// Saved in notify_requests (view them in Supabase → Table Editor). Asking twice
+// for the same product with the same email is quietly treated as one request.
+const notifyLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many requests. Please try again in a few minutes.' }
+});
+app.post('/api/notify', notifyLimiter, requireCsrf, ah(async (req, res) => {
+  const { email, productId } = req.body || {};
+  const clean = typeof email === 'string' ? email.toLowerCase().trim() : '';
+  if (!clean || !EMAIL_RE.test(clean) || clean.length > 254) {
+    return res.status(400).json({ error: 'Please enter a valid email address.' });
+  }
+  if (typeof productId !== 'string') return res.status(400).json({ error: 'Unknown product.' });
+  // The product name comes from the database, not from the browser.
+  const { rows } = await sql`SELECT sku, product_name FROM products WHERE company_id = ${companyId()} AND sku = ${productId}`;
+  if (!rows[0]) return res.status(404).json({ error: 'Unknown product.' });
+  await sql`
+    INSERT INTO notify_requests (company_id, email, product_sku, product_name)
+    VALUES (${companyId()}, ${clean}, ${rows[0].sku}, ${rows[0].product_name})
+    ON CONFLICT (company_id, email, product_sku) DO NOTHING
+  `;
+  res.json({ ok: true });
+}));
+
+// ---------- Delivery serviceability (Delhivery) ----------
+app.get('/api/serviceability/:pincode', lightLimiter, ah(async (req, res) => {
+  const pin = String(req.params.pincode);
+  if (!/^[1-9][0-9]{5}$/.test(pin)) {
+    return res.status(400).json({ error: 'Enter a valid 6-digit PIN code.' });
+  }
+  if (!(await hasToken())) {
+    return res.status(503).json({ error: 'Delivery check is not available right now.' });
+  }
+  const result = await checkPincode(pin);
+  if (!result) {
+    return res.status(502).json({ error: 'Could not check delivery right now. Please try again.' });
+  }
+  // The delivery charge is set by the state Delhivery reports for this PIN.
+  res.json({ pincode: pin, ...result, state: STATE_BY_CODE[result.stateCode] || null, shipping: result.serviceable ? await shippingForStateCode(result.stateCode) : null });
+}));
+
+// ---------- Storefront catalog (public, read-only) ----------
+// Everything the shop grid and product pages show comes from here, so changes
+// made in /admin (price, stock, photos, new products) appear straight away.
+const publicProduct = (p) => ({
+  sku: p.sku, slug: p.slug, name: p.name, price: p.price, description: p.description,
+  categories: p.categories.filter((c) => c.active).map((c) => ({ name: c.name, slug: c.slug })),
+  colour: p.colour, size: p.size, group: p.group, image: p.image,
+  inStock: p.available > 0
+});
+
+app.get('/api/catalog', ah(async (req, res) => {
+  await sweepStale();
+  // The category filters for the shop page: visible categories that have at least one product, in the admin's order.
+  const [listed, { rows }] = await Promise.all([
+    listCatalog(),
+    query('SELECT name, slug FROM categories WHERE company_id = $1 AND active ORDER BY sort_order, id', [companyId()])
+  ]);
+  const products = listed.map(publicProduct);
+  const categories = rows
+    .map((c) => ({ name: c.name, slug: c.slug, count: products.filter((p) => p.categories.some((pc) => pc.slug === c.slug)).length }))
+    .filter((c) => c.count > 0);
+  res.set('Cache-Control', 'no-store');
+  res.json({ products, categories });
+}));
+
+app.get('/api/products/:slug', ah(async (req, res) => {
+  const slug = String(req.params.slug);
+  if (!/^[a-z0-9-]{1,100}$/.test(slug)) return res.status(404).json({ error: 'Product not found.' });
+  await sweepStale(); // before reading stock, so a lapsed hold shows as available
+  const product = await getProductBySlug(slug);
+  if (!product) return res.status(404).json({ error: 'Product not found.' });
+  const { rows } = await query(
+    `SELECT COALESCE(url, '/api/images/' || id) AS url FROM product_images WHERE product_id = $1 ORDER BY position, id`,
+    [product.id]
+  );
+  res.set('Cache-Control', 'no-store');
+  res.json({ product: { ...publicProduct(product), images: rows.map((r) => r.url) } });
+}));
+
+// A photo uploaded through /admin. Safe to cache forever: a photo's id never changes its content.
+app.get('/api/images/:id', ah(async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  if (Number.isNaN(id)) return res.status(404).end();
+  const { rows } = await query('SELECT data, content_type FROM product_images WHERE id = $1 AND company_id = $2 AND data IS NOT NULL', [id, companyId()]);
+  if (!rows[0]) return res.status(404).end();
+  res.set({
+    'Content-Type': rows[0].content_type,
+    'Cache-Control': 'public, max-age=31536000, immutable',
+    'Content-Security-Policy': "default-src 'none'; sandbox"
+  });
+  res.send(rows[0].data);
+}));
+
+// ---------- Product groups ----------
+// Public: the other products in the same group as :slug (e.g. all lip tints),
+// so a product page can offer them as options.
+app.get('/api/products/:slug/group', ah(async (req, res) => {
+  const slug = String(req.params.slug);
+  if (!/^[a-z0-9-]{1,100}$/.test(slug)) return res.status(404).json({ error: 'Unknown product.' });
+  const { rows } = await sql`
+    SELECT slug, product_name, colour, size, link, sku, product_group FROM products
+    WHERE company_id = ${companyId()}
+      AND product_group = (SELECT product_group FROM products WHERE company_id = ${companyId()} AND slug = ${slug})
+      AND product_group IS NOT NULL AND active
+    ORDER BY sort_order NULLS LAST, id
+  `;
+  const images = await getProducts(rows.map((r) => r.sku));
+  res.set('Cache-Control', 'public, max-age=30');
+  res.json({
+    group: rows[0] ? rows[0].product_group : null,
+    items: rows.map((r) => ({
+      slug: r.slug,
+      name: r.product_name,
+      colour: r.colour,
+      size: r.size,
+      link: r.link,
+      inStock: images.get(r.sku) ? images.get(r.sku).available > 0 : false,
+      image: images.get(r.sku) ? images.get(r.sku).image : null
+    }))
+  });
+}));
+
+// ---------- Account ----------
+app.put('/api/account/address', requireAuth, requireCsrf, ah(async (req, res) => {
+  const { address } = req.body || {};
+  const parsed = parseAddress(address);
+  if (parsed.error) return res.status(400).json({ error: parsed.error });
+  await updateAddress(req.session.userId, serializeAddress(await fillState(parsed.value)));
+  const row = await findUserById(req.session.userId);
+  res.json({ user: publicUser(row) });
+}));
+
+// ---------- Cart ----------
+// Open to guests too — the cart lives in their session until they check out.
+app.get('/api/cart', ah(async (req, res) => {
+  res.json(await summarizeCart(await readCartFor(req)));
+}));
+
+app.post('/api/cart/add', requireCsrf, ah(async (req, res) => {
+  const { productId, qty } = req.body || {};
+  await sweepStale();
+  const product = await getProduct(productId);
+
+  if (!product) return res.status(404).json({ error: 'Unknown product.' });
+
+  const quantity = Math.max(1, Math.min(20, parseInt(qty, 10) || 1));
+  const productIds = await readCartFor(req);
+  const stock = product.available; // on the shelf minus what's held for payments in progress
+  const inCart = productIds.filter((id) => id === productId).length;
+  if (stock <= 0) return res.status(400).json({ error: 'This item is currently sold out.' });
+  if (inCart + quantity > stock) {
+    return res.status(400).json({ error: `Only ${stock} left in stock.` });
+  }
+  if (productIds.length + quantity > MAX_CART_ITEMS) {
+    return res.status(400).json({ error: 'Your cart is full.' });
+  }
+  for (let i = 0; i < quantity; i++) productIds.push(productId);
+  await writeCartFor(req, productIds);
+
+  res.json(await summarizeCart(productIds));
+}));
+
+app.post('/api/cart/remove', requireCsrf, ah(async (req, res) => {
+  const { productId, all } = req.body || {};
+  let productIds = await readCartFor(req);
+
+  if (all) {
+    productIds = productIds.filter((id) => id !== productId);
+  } else {
+    const idx = productIds.indexOf(productId);
+    if (idx !== -1) productIds.splice(idx, 1);
+  }
+
+  await writeCartFor(req, productIds);
+  res.json(await summarizeCart(productIds));
+}));
+
+app.post('/api/cart/clear', requireCsrf, ah(async (req, res) => {
+  await writeCartFor(req, []);
+  res.json({ items: [], total: 0 });
+}));
+
+// ---------- Checkout & orders ----------
+// Anyone can order: logged-in users use their account details, guests give a
+// name and phone (email optional). Guests' orders are tied to their session so they can
+// open the confirmation page; a confirmation email is sent only if they gave one.
+function normalizePhone(v) {
+  if (typeof v !== 'string') return null;
+  let d = v.replace(/[\s()-]/g, '');
+  if (d.startsWith('+91')) d = d.slice(3);
+  else if (d.length === 12 && d.startsWith('91')) d = d.slice(2);
+  else if (d.length === 11 && d.startsWith('0')) d = d.slice(1);
+  return /^[6-9][0-9]{9}$/.test(d) ? d : null;
+}
+
+// Validates everything about a checkout (contact, phone, address, delivery,
+// stock-able cart) and prices the cart from the server-side catalog.
+// → { fail: { status, body } } or the cleaned-up checkout details.
+async function prepareCheckout(req) {
+  const { address, phone, guest } = req.body || {};
+  const fail = (status, body) => ({ fail: { status, body } });
+
+  let user = null;
+  if (req.session.userId) {
+    user = await findUserById(req.session.userId);
+    if (!user) return fail(401, { error: 'Please log in again.' });
+  }
+
+  const productIds = await readCartFor(req);
+  if (productIds.length === 0) return fail(400, { error: 'Your cart is empty.' });
+
+  // Who the order is for.
+  let contact;
+  {
+    const g = guest && typeof guest === 'object' ? guest : {};
+    const name = user ? user.name : (typeof g.name === 'string' ? g.name.trim() : '');
+    const email = typeof g.email === 'string' ? g.email.toLowerCase().trim() : '';
+    if (!name || name.length > 100) return fail(400, { error: 'Please enter your name.' });
+    // Email is optional for everyone; if given it must be valid (order and
+    // shipping emails go there). A logged-in customer may use a different
+    // address for one order; leaving it blank means no emails for that order.
+    if (email && (!EMAIL_RE.test(email) || email.length > 254)) {
+      return fail(400, { error: 'Please enter a valid email address, or leave it blank.' });
+    }
+    contact = { name, email: email || null };
+  }
+
+  const normalizedPhone = normalizePhone(phone);
+  if (!normalizedPhone) return fail(400, { error: 'Please enter a valid 10-digit mobile number.' });
+
+  // A new address from the form (validated), otherwise the one saved on the account.
+  let newStored = null;
+  if (!isEmptyAddress(address)) {
+    const parsed = parseAddress(address);
+    if (parsed.error) return fail(400, { error: parsed.error });
+    newStored = serializeAddress(await fillState(parsed.value));
+  }
+  const storedAddress = newStored || (user && user.address) || null;
+  const shippingAddress = formatAddress(storedAddress);
+  if (!shippingAddress) {
+    return fail(400, { error: 'A delivery address is required to place an order.', needsAddress: true });
+  }
+
+  // Delivery check. Only a definite "we can't deliver there" blocks the order;
+  // if Delhivery is unreachable the order still goes through.
+  const parts = addressParts(storedAddress) || {};
+  const pin = parts.pincode;
+  let delivery = null;
+  if (!(await hasToken())) {
+    // This store hasn't connected Delhivery: no PIN-code check, standard delivery charge.
+    delivery = { serviceable: true, stateCode: null };
+  } else if (pin) {
+    delivery = await checkPincode(pin);
+    if (delivery && !delivery.serviceable) {
+      return fail(400, { error: `Sorry, we can't deliver to PIN code ${pin} yet.`, unserviceable: true });
+    }
+  }
+
+  // Delivery charge, set by the state Delhivery reports for the PIN code (₹80
+  // for MH and GJ, ₹120 elsewhere) — never by anything the customer typed.
+  if (!delivery) {
+    return fail(503, { error: "We couldn't verify your delivery location just now. Please try again in a moment." });
+  }
+  const shipping = await shippingForStateCode(delivery.stateCode);
+
+  const { items, total: subtotal } = await summarizeCart(productIds);
+  if (items.length === 0) return fail(400, { error: 'Your cart items are no longer available.' });
+
+  return { user, contact, phone: normalizedPhone, newStored, shippingAddress, items, subtotal, shipping };
+}
+
+// ---------- Payments (Razorpay Standard Checkout) ----------
+// Flow: /api/create-order prices the cart on the server, holds the stock and
+// opens a Razorpay order → the browser pays in Razorpay's modal →
+// /api/verify-payment checks Razorpay's signature and only then marks the
+// order paid. The amount always comes from the server, never the browser.
+// How long unpaid stock is held. No cron job is needed to free it: sweepStale()
+// below runs whenever anyone browses the shop, adds to a cart or checks out.
+// (A buyer who pays *after* their hold lapsed is still handled — see
+// applyPayment — they only lose out if the item sold out in the meantime.)
+const PAYMENT_HOLD_MINUTES = 5;
+
+// Each store takes payments into its own Razorpay account (admin → Settings).
+// There is deliberately no fallback to a platform-wide key: that would send one
+// store's customers' money to someone else.
+async function razorpayClient() {
+  const c = await getConfig();
+  if (!c.razorpay_key_id || !c.razorpay_key_secret) return null;
+  return new Razorpay({ key_id: c.razorpay_key_id, key_secret: c.razorpay_key_secret });
+}
+
+// Stock works in two steps. While a payment is in progress the units are only
+// *reserved* (inventory.reserved goes up, so nobody else can buy them).
+// `quantity` — what's on the shelf — drops only once the payment completes.
+
+// Reserves units for an order; throws err.soldOut if any item isn't available.
+async function reserveStock(tx, items) {
+  for (const item of items) {
+    const { rowCount } = await tx`
+      UPDATE inventory SET reserved = reserved + ${item.qty}, updated_at = now()
+      WHERE company_id = ${companyId()} AND product_id = ${item.productId} AND quantity - reserved >= ${item.qty}
+    `;
+    if (rowCount === 0) {
+      const err = new Error('out of stock');
+      err.soldOut = item.name;
+      throw err;
+    }
+  }
+}
+
+// Payment never completed: let go of the reservation. Stock was never subtracted.
+async function releaseReservation(tx, items) {
+  for (const item of items) {
+    await tx`
+      UPDATE inventory SET reserved = GREATEST(reserved - ${item.qty}, 0), updated_at = now()
+      WHERE company_id = ${companyId()} AND product_id = ${item.productId}
+    `;
+  }
+}
+
+// Payment completed: the reserved units are now sold — subtract them.
+async function commitReservation(tx, items) {
+  for (const item of items) {
+    await tx`
+      UPDATE inventory SET quantity = GREATEST(quantity - ${item.qty}, 0),
+             reserved = GREATEST(reserved - ${item.qty}, 0), updated_at = now()
+      WHERE company_id = ${companyId()} AND product_id = ${item.productId}
+    `;
+  }
+}
+
+// Payment completed after the reservation had already lapsed: sell straight
+// from available stock, or throw err.soldOut if it's gone.
+async function takeStock(tx, items) {
+  for (const item of items) {
+    const { rowCount } = await tx`
+      UPDATE inventory SET quantity = quantity - ${item.qty}, updated_at = now()
+      WHERE company_id = ${companyId()} AND product_id = ${item.productId} AND quantity - reserved >= ${item.qty}
+    `;
+    if (rowCount === 0) {
+      const err = new Error('out of stock');
+      err.soldOut = item.name;
+      throw err;
+    }
+  }
+}
+
+// Lets go of an unpaid order's reservation (once — the status check makes it safe to repeat).
+async function releaseUnpaid(orderId, newStatus) {
+  await transaction(async (tx) => {
+    const { rows } = await tx`
+      UPDATE orders SET status = ${newStatus} WHERE company_id = ${companyId()} AND id = ${orderId} AND status = 'awaiting_payment' RETURNING items
+    `;
+    if (rows[0]) await releaseReservation(tx, JSON.parse(rows[0].items));
+  });
+}
+
+// Did Razorpay actually capture a payment for this order? The browser can be
+// closed, offline or wrong — Razorpay is the source of truth.
+async function capturedPaymentFor(order) {
+  const rz = await razorpayClient();
+  if (!rz || !order.razorpay_order_id) return null;
+  try {
+    const list = await rz.orders.fetchPayments(order.razorpay_order_id);
+    return (list.items || []).find(
+      (p) => p.status === 'captured' && p.currency === 'INR' && p.amount === Math.round(order.total * 100)
+    ) || null;
+  } catch (err) {
+    console.error('Could not ask Razorpay about order', order.razorpay_order_id, err.statusCode || err.message);
+    return null;
+  }
+}
+
+// Keeps one row per payment in the `payments` table, linked to its order.
+// info: { signature, source, payment } — `payment` is Razorpay's own payment
+// record when we already have it; otherwise it's fetched. A bookkeeping
+// problem here must never break the payment itself, so errors are only logged.
+async function recordPayment(order, paymentId, info, outcome) {
+  try {
+    const existing = await sql`SELECT id FROM payments WHERE company_id = ${companyId()} AND razorpay_payment_id = ${paymentId}`;
+    if (existing.rows[0]) {
+      if (info.signature) {
+        await sql`
+          UPDATE payments SET razorpay_signature = COALESCE(razorpay_signature, ${info.signature}), updated_at = now()
+          WHERE company_id = ${companyId()} AND razorpay_payment_id = ${paymentId}
+        `;
+      }
+      return;
+    }
+    let p = info.payment || null;
+    if (!p) {
+      const rz = await razorpayClient();
+      if (rz) p = await rz.payments.fetch(paymentId).catch(() => null);
+    }
+    // amount is stored in rupees (Razorpay reports paise)
+    await sql`
+      INSERT INTO payments (company_id, order_id, razorpay_order_id, razorpay_payment_id, razorpay_signature,
+                            amount, currency, status, method, source, details)
+      VALUES (${companyId()}, ${order.id}, ${order.razorpay_order_id}, ${paymentId}, ${info.signature || null},
+              ${p ? p.amount / 100 : Number(order.total)}, ${p ? p.currency : 'INR'},
+              ${outcome === 'refund_needed' ? 'refund_needed' : (p ? p.status : 'verified')},
+              ${p ? p.method : null}, ${info.source || 'checkout'}, ${p ? JSON.stringify(p) : null})
+      ON CONFLICT (razorpay_payment_id) DO NOTHING
+    `;
+  } catch (err) {
+    console.error('Could not record payment', paymentId, err.message);
+  }
+}
+
+// Records a confirmed payment against an order (from the browser callback,
+// the webhook, or a Razorpay lookup). Safe to call more than once.
+// → { order, justPaid } or { order, soldOut: 'Item name' } if it can't be fulfilled.
+async function applyPayment(order, paymentId, info = {}) {
+  if (order.status === 'paid') {
+    await recordPayment(order, paymentId, info, 'paid'); // e.g. attaches a signature that arrived later
+    return { order, justPaid: false };
+  }
+
+  let justPaid = false;
+  if (order.status === 'awaiting_payment') {
+    // Mark paid and subtract the reserved stock in one transaction.
+    const paid = await transaction(async (tx) => {
+      const { rows } = await tx`
+        UPDATE orders SET status = 'paid', razorpay_payment_id = ${paymentId},
+               razorpay_signature = ${info.signature || null}, paid_at = now()
+        WHERE company_id = ${companyId()} AND id = ${order.id} AND status = 'awaiting_payment' RETURNING *
+      `;
+      if (!rows[0]) return null;
+      await commitReservation(tx, JSON.parse(rows[0].items));
+      return rows[0];
+    });
+    if (paid) { order = paid; justPaid = true; }
+    else order = (await sql`SELECT * FROM orders WHERE company_id = ${companyId()} AND id = ${order.id}`).rows[0];
+  } else if (order.status === 'cancelled' || order.status === 'expired') {
+    // Paid after the reservation lapsed. Try to sell from available stock;
+    // if it's gone, flag the order so the payment gets refunded.
+    try {
+      order = await transaction(async (tx) => {
+        await takeStock(tx, JSON.parse(order.items));
+        const { rows } = await tx`
+          UPDATE orders SET status = 'paid', razorpay_payment_id = ${paymentId},
+                 razorpay_signature = ${info.signature || null}, paid_at = now()
+          WHERE company_id = ${companyId()} AND id = ${order.id} RETURNING *
+        `;
+        return rows[0];
+      });
+      justPaid = true;
+    } catch (err) {
+      if (!err.soldOut) throw err;
+      await sql`
+        UPDATE orders SET status = 'refund_needed', razorpay_payment_id = ${paymentId},
+               razorpay_signature = ${info.signature || null}
+        WHERE company_id = ${companyId()} AND id = ${order.id}
+      `;
+      console.error(`PAID BUT OUT OF STOCK — refund needed: order ${order.id}, payment ${paymentId}`);
+      await recordPayment(order, paymentId, info, 'refund_needed');
+      return { order, soldOut: err.soldOut };
+    }
+  }
+
+  await recordPayment(order, paymentId, info, 'paid');
+  if (justPaid) {
+    const contact = await orderContact(order);
+    // Awaited on purpose: a serverless function can be frozen once it responds.
+    await sendOrderConfirmation(contact, order);
+  }
+  return { order, justPaid };
+}
+
+// Gives an unpaid order's stock back — unless Razorpay says it was paid after all.
+async function releaseOrder(orderId, newStatus) {
+  const { rows } = await sql`SELECT * FROM orders WHERE company_id = ${companyId()} AND id = ${orderId} AND status = 'awaiting_payment'`;
+  if (!rows[0]) return;
+  const paid = await capturedPaymentFor(rows[0]);
+  if (paid) await applyPayment(rows[0], paid.id, { payment: paid, source: 'reconcile' });
+  else await releaseUnpaid(orderId, newStatus);
+}
+
+// Orders nobody paid for within the hold window give their stock back — but
+// each is checked with Razorpay first, so a payment whose page was closed
+// still counts.
+async function releaseStaleOrders() {
+  const { rows } = await sql`
+    SELECT * FROM orders WHERE company_id = ${companyId()} AND status = 'awaiting_payment'
+      AND created_at < now() - make_interval(mins => ${PAYMENT_HOLD_MINUTES})
+  `;
+  for (const order of rows) {
+    const paid = await capturedPaymentFor(order);
+    if (paid) await applyPayment(order, paid.id, { payment: paid, source: 'reconcile' });
+    else await releaseUnpaid(order.id, 'expired');
+  }
+}
+
+// Checks every still-open order against Razorpay and settles the paid ones.
+// Used by scripts/reconcile-payments.js.
+async function reconcilePendingOrders() {
+  const results = [];
+  const companies = (await query('SELECT id, slug, name, custom_domain, status, owner_id FROM companies ORDER BY id')).rows;
+  for (const company of companies) {
+    await runWith(company, async () => {
+      const { rows } = await sql`SELECT * FROM orders WHERE company_id = ${companyId()} AND status = 'awaiting_payment'`;
+      for (const order of rows) {
+        const paid = await capturedPaymentFor(order);
+        const label = `${company.slug} #${order.id}`;
+        if (!paid) { results.push({ id: label, result: 'still unpaid' }); continue; }
+        const r = await applyPayment(order, paid.id, { payment: paid, source: 'reconcile' });
+        results.push({ id: label, result: r.soldOut ? 'paid but sold out — refund needed' : 'marked paid', payment: paid.id });
+      }
+    });
+  }
+  return results;
+}
+
+// Frees stock held by lapsed payments. Called before anything that reads or
+// reserves stock, at most once every 10 seconds per server instance. Never
+// throws — a hiccup here must not break browsing the shop.
+const lastSweep = new Map(); // company id -> time
+async function sweepStale() {
+  const cid = companyId();
+  if (Date.now() - (lastSweep.get(cid) || 0) < 10000) return;
+  lastSweep.set(cid, Date.now());
+  try {
+    await releaseStaleOrders();
+  } catch (err) {
+    console.error('Could not release stale holds:', err.message);
+  }
+}
+
+app.post('/api/create-order', checkoutLimiter, requireCsrf, ah(async (req, res) => {
+  const rz = await razorpayClient();
+  if (!rz) return res.status(503).json({ error: 'This store has not set up payments yet. Please check back soon.' });
+
+  const prep = await prepareCheckout(req);
+  if (prep.fail) return res.status(prep.fail.status).json(prep.fail.body);
+  const { user, contact, phone, newStored, shippingAddress, items, subtotal, shipping } = prep;
+
+  // What the customer pays: the items plus the delivery charge. Worked out in whole
+  // paise (Razorpay's unit) so decimals can't drift.
+  const amount = Math.round(subtotal * 100) + Math.round(shipping * 100);
+  const total = amount / 100;
+  if (amount < 100) {
+    return res.status(400).json({ error: 'This order total is too small to pay online.' });
+  }
+
+  // A retry replaces the buyer's earlier unpaid attempt instead of stacking up holds.
+  if (req.session.pendingOrderId) {
+    await releaseOrder(req.session.pendingOrderId, 'cancelled');
+    delete req.session.pendingOrderId;
+  }
+  await sweepStale();
+
+  // Stop one visitor holding all the stock with a pile of unpaid checkouts.
+  const ip = String(req.ip || '').slice(0, 64);
+  const open = (await query(
+    `SELECT count(*)::int AS n FROM orders WHERE company_id = $3 AND ip = $1 AND status = 'awaiting_payment'
+       AND created_at > now() - make_interval(mins => $2)`, [ip, PAYMENT_HOLD_MINUTES, companyId()]
+  )).rows[0].n;
+  if (open >= 3) {
+    return res.status(429).json({ error: 'You have several unpaid checkouts open. Please finish or wait a few minutes, then try again.' });
+  }
+
+  let rzOrder;
+  try {
+    rzOrder = await rz.orders.create({
+      amount,
+      currency: 'INR',
+      receipt: 'ys_' + crypto.randomBytes(8).toString('hex')
+    });
+  } catch (err) {
+    console.error('Razorpay order creation failed:', err.statusCode, err.error && err.error.description);
+    if (err.statusCode === 401) {
+      return res.status(401).json({ error: 'Payment gateway authentication failed.' });
+    }
+    return res.status(500).json({ error: 'Could not start the payment. Please try again.' });
+  }
+
+  // Hold the stock and record the order as awaiting payment, atomically.
+  let order;
+  try {
+    order = await transaction(async (tx) => {
+      await reserveStock(tx, items);
+      const { rows } = await tx`
+        INSERT INTO orders (company_id, user_id, guest_name, guest_email, phone, items, total, shipping, address, status, razorpay_order_id, ip)
+        VALUES (${companyId()}, ${user ? user.id : null}, ${user ? null : contact.name}, ${contact.email},
+                ${phone}, ${JSON.stringify(items)}, ${total}, ${shipping}, ${shippingAddress}, 'awaiting_payment', ${rzOrder.id}, ${ip})
+        RETURNING id
+      `;
+      return rows[0];
+    });
+  } catch (err) {
+    if (err.soldOut) {
+      return res.status(409).json({ error: `Sorry, "${err.soldOut}" doesn't have enough stock left.` });
+    }
+    throw err;
+  }
+
+  // Save the address to the account if it's new or changed.
+  if (user && newStored && newStored !== (user.address || '')) {
+    await updateAddress(user.id, newStored);
+  }
+
+  req.session.pendingOrderId = order.id;
+  res.json({
+    order_id: rzOrder.id,
+    amount: rzOrder.amount,
+    currency: rzOrder.currency,
+    key_id: (await getConfig()).razorpay_key_id, // the public key id only — the secret never leaves the server
+    prefill: { name: contact.name, email: contact.email || '', contact: phone }
+  });
+}));
+
+app.post('/api/verify-payment', checkoutLimiter, requireCsrf, ah(async (req, res) => {
+  const secret = (await getConfig()).razorpay_key_secret;
+  if (!secret) return res.status(503).json({ error: 'Payments are not set up yet.' });
+
+  const { razorpay_payment_id: paymentId, razorpay_order_id: rzOrderId, razorpay_signature: signature } = req.body || {};
+  if ([paymentId, rzOrderId, signature].some((v) => typeof v !== 'string' || !v)) {
+    return res.status(400).json({ error: 'Missing payment details.' });
+  }
+
+  // Razorpay signs "order_id|payment_id" with our secret.
+  const expected = crypto.createHmac('sha256', secret).update(`${rzOrderId}|${paymentId}`).digest('hex');
+  const a = Buffer.from(expected);
+  const b = Buffer.from(signature);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    return res.status(400).json({ error: 'Payment verification failed.' });
+  }
+
+  const found = await sql`SELECT * FROM orders WHERE company_id = ${companyId()} AND razorpay_order_id = ${rzOrderId}`;
+  const order = found.rows[0];
+  const guestIds = Array.isArray(req.session.guestOrderIds) ? req.session.guestOrderIds : [];
+  const owns = order && (
+    order.id === req.session.pendingOrderId ||
+    (req.session.userId && order.user_id === req.session.userId) ||
+    guestIds.includes(order.id)
+  );
+  if (!owns) return res.status(404).json({ error: 'Order not found.' });
+  if (!['awaiting_payment', 'cancelled', 'expired', 'paid'].includes(order.status)) {
+    return res.status(409).json({ error: 'This order can no longer be paid.' });
+  }
+
+  const result = await applyPayment(order, paymentId, { signature, source: 'checkout' });
+  if (result.soldOut) {
+    return res.status(409).json({
+      error: `We received your payment, but "${result.soldOut}" just sold out. We'll refund you — please contact us and quote payment ID ${paymentId}.`
+    });
+  }
+  await finishCheckoutSession(req, result.order);
+  res.json({ success: true, order: publicOrder(result.order) });
+}));
+
+// After a paid order: empty the cart and let a guest open their confirmation page.
+async function finishCheckoutSession(req, order) {
+  await writeCartFor(req, []);
+  if (!order.user_id) {
+    const ids = Array.isArray(req.session.guestOrderIds) ? req.session.guestOrderIds : [];
+    if (!ids.includes(order.id)) req.session.guestOrderIds = ids.concat(order.id).slice(-20);
+  }
+  delete req.session.pendingOrderId;
+}
+
+// Safety net for "I paid but the page closed": when the buyer comes back, ask
+// Razorpay about their open order and, if it was paid, confirm it now.
+app.post('/api/recover-payment', lightLimiter, ah(async (req, res) => {
+  const id = req.session.pendingOrderId;
+  if (!id) return res.json({ order: null });
+
+  let order = (await sql`SELECT * FROM orders WHERE company_id = ${companyId()} AND id = ${id}`).rows[0];
+  if (order && order.status === 'awaiting_payment') {
+    const paid = await capturedPaymentFor(order);
+    if (paid) order = (await applyPayment(order, paid.id, { payment: paid, source: 'recover' })).order;
+  }
+  if (order && order.status === 'paid') {
+    await finishCheckoutSession(req, order);
+    return res.json({ order: publicOrder(order) });
+  }
+  res.json({ order: null });
+}));
+
+// Razorpay calls this by itself when a payment is captured — it works even if
+// the buyer closed the browser. Set it up in the Razorpay dashboard
+// (Settings → Webhooks) with the events payment.captured and order.paid, and
+// put the same secret in RAZORPAY_WEBHOOK_SECRET.
+app.post('/api/razorpay-webhook', ah(async (req, res) => {
+  const secret = (await getConfig()).razorpay_webhook_secret;
+  if (!secret) return res.status(503).json({ error: 'Webhook is not set up.' });
+
+  const signature = req.get('X-Razorpay-Signature') || '';
+  const expected = crypto.createHmac('sha256', secret).update(req.rawBody || '').digest('hex');
+  const a = Buffer.from(expected);
+  const b = Buffer.from(signature);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    return res.status(400).json({ error: 'Invalid signature.' });
+  }
+
+  const body = req.body || {};
+  const claimed = body.payload && body.payload.payment && body.payload.payment.entity;
+  if ((body.event === 'payment.captured' || body.event === 'order.paid') && claimed && claimed.order_id) {
+    const order = (await sql`SELECT * FROM orders WHERE company_id = ${companyId()} AND razorpay_order_id = ${claimed.order_id}`).rows[0];
+    if (order && order.status !== 'paid') {
+      // The signature shows the message came from Razorpay, but the money is
+      // only counted once Razorpay's own records confirm it — so a leaked
+      // webhook secret still can't be used to mark an order paid for free.
+      const paid = await capturedPaymentFor(order);
+      if (paid) await applyPayment(order, paid.id, { payment: paid, source: 'webhook' });
+      else console.error('Webhook claimed a payment Razorpay does not confirm: order', order.id);
+    }
+  }
+  res.json({ ok: true }); // always 200 for events we're done with, so Razorpay doesn't keep retrying
+}));
+
+// The buyer closed the payment window without paying: free the held stock now.
+app.post('/api/cancel-payment', requireCsrf, ah(async (req, res) => {
+  if (req.session.pendingOrderId) {
+    await releaseOrder(req.session.pendingOrderId, 'cancelled');
+    delete req.session.pendingOrderId;
+  }
+  res.json({ ok: true });
+}));
+
+app.get('/api/orders', requireAuth, ah(async (req, res) => {
+  const rows = await findOrdersByUser(req.session.userId);
+  res.json({ orders: rows.map(publicOrder) });
+}));
+
+// A logged-in user's own order, or a guest's order placed in this session.
+app.get('/api/orders/:id', ah(async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  if (Number.isNaN(id)) return res.status(404).json({ error: 'Order not found.' });
+
+  let row = null;
+  if (req.session.userId) row = await findOrderById(id, req.session.userId);
+  if (!row && Array.isArray(req.session.guestOrderIds) && req.session.guestOrderIds.includes(id)) {
+    const result = await sql`SELECT * FROM orders WHERE company_id = ${companyId()} AND id = ${id} AND user_id IS NULL AND status = 'paid'`;
+    row = result.rows[0] || null;
+  }
+  if (!row) return res.status(404).json({ error: 'Order not found.' });
+  res.json({ order: publicOrder(row) });
+}));
+
+// ---------- Admin portal (/admin) ----------
+// Only accounts with users.is_admin = true (see scripts/make-admin.js). The
+// flag is re-read from the database on every request, so removing it takes
+// effect immediately.
+async function requireAdmin(req, res, next) {
+  try {
+    if (!req.session.userId) return res.status(401).json({ error: 'Please log in.' });
+    const { rows } = await query('SELECT email, is_admin FROM users WHERE id = $1 AND company_id = $2', [req.session.userId, companyId()]);
+    if (!rows[0] || !rows[0].is_admin) return res.status(403).json({ error: 'Admin access only.' });
+    req.admin = rows[0];
+    res.set('Cache-Control', 'no-store');
+    next();
+  } catch (err) {
+    next(err);
+  }
+}
+const adminLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 600,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many requests. Please slow down.' }
+});
+app.use('/api/admin', adminLimiter);
+
+const bad = (res, error) => res.status(400).json({ error });
+
+// Text field: trimmed, within a length, or null if blank. Returns undefined when invalid.
+function textField(v, max) {
+  if (v == null) return null;
+  if (typeof v !== 'string') return undefined;
+  const t = v.trim();
+  return t.length > max ? undefined : (t || null);
+}
+// Price in rupees, 2 decimals. Returns undefined when invalid.
+function priceField(v) {
+  const n = typeof v === 'number' ? v : parseFloat(v);
+  if (!Number.isFinite(n) || n <= 0 || n > 1000000) return undefined;
+  return Math.round(n * 100) / 100;
+}
+const intField = (v, min, max) => {
+  const n = typeof v === 'string' && v.trim() !== '' ? Number(v) : v;
+  return Number.isInteger(n) && n >= min && n <= max ? n : undefined;
+};
+
+function slugify(name) {
+  return name.toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '')
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60).replace(/-+$/, '') || 'product';
+}
+// A free slug for this name: "my-product", then "my-product-2", "my-product-3" … if taken.
+// `exceptId` lets a product keep its own slug when it's being edited.
+async function uniqueSlug(name, exceptId = 0) {
+  const base = slugify(name);
+  let slug = base;
+  for (let n = 2; (await query('SELECT 1 FROM products WHERE company_id = $1 AND slug = $2 AND id <> $3', [companyId(), slug, exceptId])).rows[0]; n++) slug = `${base}-${n}`;
+  return slug;
+}
+
+// Photo types we accept, recognised by their first bytes (never by the file name or what the browser claims).
+function imageType(buf) {
+  if (buf.length > 12 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'image/jpeg';
+  if (buf.length > 12 && buf.slice(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png';
+  if (buf.length > 12 && buf.slice(0, 4).toString() === 'RIFF' && buf.slice(8, 12).toString() === 'WEBP') return 'image/webp';
+  return null;
+}
+const MAX_PHOTO_BYTES = 3.1 * 1024 * 1024; // photos travel as base64; Vercel caps a request at 4.5 MB
+const MAX_PHOTOS_PER_PRODUCT = 10;
+
+async function photosByProduct() {
+  const { rows } = await query(
+    `SELECT id, product_id, COALESCE(url, '/api/images/' || id) AS url
+       FROM product_images WHERE company_id = $1 ORDER BY product_id, position, id`, [companyId()]
+  );
+  const map = new Map();
+  rows.forEach((r) => {
+    const key = Number(r.product_id);
+    if (!map.has(key)) map.set(key, []);
+    map.get(key).push({ id: r.id, url: r.url });
+  });
+  return map;
+}
+
+// ---- Orders: see paid orders and mark them fulfilled (shipped) ----
+// Only paid orders (and ones flagged for a refund) show up here; unpaid
+// checkouts are never fulfilment work.
+const ORDER_COLUMNS = `
+  o.id, o.items, o.total, o.shipping, o.address, o.phone, o.status, o.created_at, o.paid_at,
+  o.razorpay_payment_id, o.fulfilled, o.fulfilled_at, o.fulfilled_by, o.courier, o.tracking_number,
+  o.fulfillment_note, COALESCE(u.name, o.guest_name) AS customer_name, COALESCE(o.guest_email, u.email) AS customer_email`;
+
+function adminOrder(r) {
+  return {
+    id: r.id,
+    items: JSON.parse(r.items),
+    subtotal: Number(r.total) - Number(r.shipping || 0),
+    shipping: Number(r.shipping || 0),
+    total: Number(r.total),
+    address: r.address,
+    phone: r.phone,
+    status: r.status,
+    createdAt: r.created_at,
+    paidAt: r.paid_at,
+    paymentId: r.razorpay_payment_id,
+    customerName: r.customer_name,
+    customerEmail: r.customer_email,
+    fulfilled: r.fulfilled,
+    fulfilledAt: r.fulfilled_at,
+    fulfilledBy: r.fulfilled_by,
+    courier: r.courier,
+    trackingNumber: r.tracking_number,
+    note: r.fulfillment_note
+  };
+}
+
+app.get('/api/admin/orders', requireAdmin, ah(async (req, res) => {
+  const filter = ['unfulfilled', 'fulfilled', 'all'].includes(req.query.filter) ? req.query.filter : 'unfulfilled';
+  const where = filter === 'all' ? '' : `AND o.fulfilled = ${filter === 'fulfilled'}`;
+  const { rows } = await query(`
+    SELECT ${ORDER_COLUMNS} FROM orders o LEFT JOIN users u ON u.id = o.user_id
+    WHERE o.company_id = $1 AND o.status IN ('paid', 'refund_needed') ${where}
+    ORDER BY ${filter === 'fulfilled' ? 'o.fulfilled_at' : 'o.created_at'} DESC LIMIT 200
+  `, [companyId()]);
+  const counts = (await query(`
+    SELECT count(*) FILTER (WHERE NOT fulfilled) AS unfulfilled, count(*) FILTER (WHERE fulfilled) AS fulfilled
+    FROM orders WHERE company_id = $1 AND status IN ('paid', 'refund_needed')
+  `, [companyId()])).rows[0];
+  res.json({ orders: rows.map(adminOrder), counts: { unfulfilled: Number(counts.unfulfilled), fulfilled: Number(counts.fulfilled) } });
+}));
+
+app.post('/api/admin/orders/:id/fulfill', requireAdmin, requireCsrf, ah(async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  if (Number.isNaN(id)) return bad(res, 'Invalid order.');
+  const courier = textField(req.body && req.body.courier, 60);
+  const tracking = textField(req.body && req.body.trackingNumber, 80);
+  const note = textField(req.body && req.body.note, 500);
+  if (courier === undefined || tracking === undefined || note === undefined) {
+    return bad(res, 'Courier, tracking number or note is too long.');
+  }
+  // The WHERE makes this safe to double-click: only the first call changes anything.
+  const { rows } = await query(
+    `UPDATE orders SET fulfilled = true, fulfilled_at = now(), fulfilled_by = $2, courier = $3,
+            tracking_number = $4, fulfillment_note = $5
+     WHERE id = $1 AND company_id = $6 AND status = 'paid' AND NOT fulfilled RETURNING *`,
+    [id, req.admin.email, courier, tracking, note, companyId()]
+  );
+  if (!rows[0]) return res.status(409).json({ error: 'This order is not paid, or is already fulfilled.' });
+  // Only the first (successful) call reaches here, so the customer is emailed once.
+  const o = rows[0];
+  try {
+    const contact = await orderContact(o);
+    await sendShippedEmail(contact, o, { courier, trackingNumber: tracking, note });
+  } catch (err) { console.error('Shipped email failed:', err.message); }
+  res.json({ ok: true });
+}));
+
+// Undo, for a mis-click. Keeps the courier/tracking text so nothing typed is lost.
+app.post('/api/admin/orders/:id/unfulfill', requireAdmin, requireCsrf, ah(async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  if (Number.isNaN(id)) return bad(res, 'Invalid order.');
+  const { rows } = await query(
+    `UPDATE orders SET fulfilled = false, fulfilled_at = NULL, fulfilled_by = NULL WHERE id = $1 AND company_id = $2 AND fulfilled RETURNING id`,
+    [id, companyId()]
+  );
+  if (!rows[0]) return res.status(409).json({ error: 'This order is not marked fulfilled.' });
+  res.json({ ok: true });
+}));
+
+app.get('/api/admin/products', requireAdmin, ah(async (req, res) => {
+  const [all, photos] = await Promise.all([listAll(), photosByProduct()]);
+  res.json({ products: all.map((p) => ({ ...p, images: photos.get(p.id) || [] })) });
+}));
+
+// Add to / reduce / set a product's stock. `delta` is +/- units; `set` is an exact count.
+app.post('/api/admin/inventory', requireAdmin, requireCsrf, ah(async (req, res) => {
+  const { sku, delta, set, note } = req.body || {};
+  if (typeof sku !== 'string') return bad(res, 'Unknown product.');
+  const d = delta === undefined ? undefined : intField(delta, -100000, 100000);
+  const setTo = set === undefined ? undefined : intField(set, 0, 1000000);
+  if ((d === undefined) === (setTo === undefined) || d === 0) {
+    return bad(res, 'Enter a whole number of units to add or reduce.');
+  }
+  const cleanNote = textField(note, 200);
+  if (cleanNote === undefined) return bad(res, 'Note is too long.');
+
+  let result;
+  try {
+    result = await transaction(async (tx) => {
+      const product = (await tx`SELECT product_name, slug FROM products WHERE company_id = ${companyId()} AND sku = ${sku}`).rows[0];
+      if (!product) { const e = new Error('unknown'); e.userError = 'Unknown product.'; throw e; }
+      await tx`
+        INSERT INTO inventory (company_id, product_id, product_name, product_slug, quantity)
+        VALUES (${companyId()}, ${sku}, ${product.product_name}, ${product.slug}, 0) ON CONFLICT (company_id, product_id) DO NOTHING
+      `;
+      const row = (await tx`SELECT quantity, reserved FROM inventory WHERE company_id = ${companyId()} AND product_id = ${sku} FOR UPDATE`).rows[0];
+      const next = setTo !== undefined ? setTo : row.quantity + d;
+      if (next < 0) { const e = new Error('neg'); e.userError = `Only ${row.quantity} on the shelf — can't reduce by more than that.`; throw e; }
+      if (next < row.reserved) {
+        const e = new Error('held');
+        e.userError = `${row.reserved} unit(s) are held for payments in progress, so stock can't go below ${row.reserved} right now.`;
+        throw e;
+      }
+      await tx`UPDATE inventory SET quantity = ${next}, updated_at = now() WHERE company_id = ${companyId()} AND product_id = ${sku}`;
+      await tx`
+        INSERT INTO inventory_log (company_id, product_id, change, quantity_after, note, admin_email)
+        VALUES (${companyId()}, ${sku}, ${next - row.quantity}, ${next}, ${cleanNote}, ${req.admin.email})
+      `;
+      return { sku, quantity: next, reserved: row.reserved, available: Math.max(next - row.reserved, 0) };
+    });
+  } catch (err) {
+    if (err.userError) return bad(res, err.userError);
+    throw err;
+  }
+  res.json(result);
+}));
+
+app.get('/api/admin/inventory-log', requireAdmin, ah(async (req, res) => {
+  const { rows } = await query(`
+    SELECT l.id, l.product_id AS sku, p.product_name AS name, l.change, l.quantity_after, l.note, l.admin_email, l.created_at
+    FROM inventory_log l LEFT JOIN products p ON p.sku = l.product_id AND p.company_id = l.company_id
+    WHERE l.company_id = $1
+    ORDER BY l.id DESC LIMIT 100
+  `, [companyId()]);
+  res.json({ log: rows });
+}));
+
+// Fields shared by create and update; returns { value } or { error }.
+function productFields(body, { partial }) {
+  const out = {};
+  const need = (k) => !partial || body[k] !== undefined;
+  if (need('name')) {
+    const v = textField(body.name, 120);
+    if (!v) return { error: 'Please enter a product name (up to 120 characters).' };
+    out.product_name = v;
+  }
+  if (need('price')) {
+    const v = priceField(body.price);
+    if (v === undefined) return { error: 'Please enter a price greater than 0 (rupees, up to 2 decimals).' };
+    out.price = v;
+  }
+  for (const [key, col, max, label] of [
+    ['description', 'description', 2000, 'Description'],
+    ['colour', 'colour', 60, 'Colour'],
+    ['size', 'size', 40, 'Size'],
+    ['group', 'product_group', 60, 'Group']
+  ]) {
+    if (body[key] !== undefined) {
+      const v = textField(body[key], max);
+      if (v === undefined) return { error: `${label} is too long (max ${max} characters).` };
+      out[col] = v;
+    }
+  }
+  if (body.active !== undefined) {
+    if (typeof body.active !== 'boolean') return { error: 'Invalid value for "active".' };
+    out.active = body.active;
+  }
+  return { value: out };
+}
+
+// ---- categories ----
+// Keeps products.category (an old plain-text copy, e.g. "Skincare, Makeup") in step
+// with the real category links, for anything that still reads it.
+async function refreshCategoryText(tx, productIds) {
+  if (productIds === null) {
+    await tx`UPDATE products p SET category = (
+               SELECT string_agg(c.name, ', ' ORDER BY c.sort_order, c.id)
+                 FROM product_categories pc JOIN categories c ON c.id = pc.category_id WHERE pc.product_id = p.id)
+             WHERE p.company_id = ${companyId()}`;
+  } else if (productIds.length) {
+    await tx`UPDATE products p SET category = (
+               SELECT string_agg(c.name, ', ' ORDER BY c.sort_order, c.id)
+                 FROM product_categories pc JOIN categories c ON c.id = pc.category_id WHERE pc.product_id = p.id)
+             WHERE p.company_id = ${companyId()} AND p.id = ANY(${productIds})`;
+  }
+}
+
+// category_ids from a request body: undefined if not sent, else a de-duplicated array of ints, or { error }.
+function categoryIdsField(v) {
+  if (v === undefined) return undefined;
+  if (!Array.isArray(v) || v.length > 50) return { error: 'Invalid categories.' };
+  const ids = [];
+  for (const x of v) {
+    const n = intField(x, 1, 1000000000);
+    if (n === undefined) return { error: 'Invalid categories.' };
+    if (!ids.includes(n)) ids.push(n);
+  }
+  return ids;
+}
+
+// Replace a product's categories (inside a transaction). Throws err.userError for unknown ids.
+async function setProductCategories(tx, productId, ids) {
+  if (ids.length) {
+    const found = (await tx`SELECT id FROM categories WHERE company_id = ${companyId()} AND id = ANY(${ids})`).rows.length;
+    if (found !== ids.length) { const e = new Error('cat'); e.userError = 'One of the chosen categories no longer exists — please refresh.'; throw e; }
+  }
+  await tx`DELETE FROM product_categories WHERE company_id = ${companyId()} AND product_id = ${productId}`;
+  for (const id of ids) await tx`INSERT INTO product_categories (company_id, product_id, category_id) VALUES (${companyId()}, ${productId}, ${id})`;
+  await refreshCategoryText(tx, [productId]);
+}
+
+// A free category address: "skincare", then "skincare-2" … if taken.
+async function uniqueCategorySlug(name, exceptId = 0) {
+  const base = slugify(name);
+  let slug = base;
+  for (let n = 2; (await query('SELECT 1 FROM categories WHERE company_id = $1 AND slug = $2 AND id <> $3', [companyId(), slug, exceptId])).rows[0]; n++) slug = `${base}-${n}`;
+  return slug;
+}
+
+app.get('/api/admin/categories', requireAdmin, ah(async (req, res) => {
+  const { rows } = await query(`
+    SELECT c.id, c.name, c.slug, c.active, count(pc.product_id)::int AS products
+      FROM categories c LEFT JOIN product_categories pc ON pc.category_id = c.id
+     WHERE c.company_id = $1
+     GROUP BY c.id ORDER BY c.sort_order, c.id
+  `, [companyId()]);
+  res.json({ categories: rows });
+}));
+
+app.post('/api/admin/categories', requireAdmin, requireCsrf, ah(async (req, res) => {
+  const name = textField((req.body || {}).name, 60);
+  if (!name) return bad(res, 'Please enter a category name (up to 60 characters).');
+  if ((await query('SELECT 1 FROM categories WHERE company_id = $2 AND lower(name) = lower($1)', [name, companyId()])).rows[0]) {
+    return bad(res, `There's already a category called "${name}".`);
+  }
+  const slug = await uniqueCategorySlug(name);
+  try {
+    const { rows } = await query(
+      'INSERT INTO categories (company_id, name, slug, sort_order) VALUES ($3, $1, $2, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM categories WHERE company_id = $3)) RETURNING id, name, slug',
+      [name, slug, companyId()]
+    );
+    res.json({ category: rows[0] });
+  } catch (err) {
+    if (err.code === '23505') return res.status(409).json({ error: 'Another category was just added — please try again.' });
+    throw err;
+  }
+}));
+
+app.put('/api/admin/categories/:id', requireAdmin, requireCsrf, ah(async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  if (Number.isNaN(id)) return bad(res, 'Unknown category.');
+  const body = req.body || {};
+  const current = (await query('SELECT name, slug FROM categories WHERE id = $1 AND company_id = $2', [id, companyId()])).rows[0];
+  if (!current) return res.status(404).json({ error: 'Category not found.' });
+
+  const fields = {};
+  if (body.name !== undefined) {
+    const name = textField(body.name, 60);
+    if (!name) return bad(res, 'Please enter a category name (up to 60 characters).');
+    if ((await query('SELECT 1 FROM categories WHERE company_id = $3 AND lower(name) = lower($1) AND id <> $2', [name, id, companyId()])).rows[0]) {
+      return bad(res, `There's already a category called "${name}".`);
+    }
+    if (name !== current.name) fields.name = name;
+  }
+  if (body.slug !== undefined) {
+    if (typeof body.slug !== 'string' || !body.slug.trim()) return bad(res, 'The category address (slug) can\'t be empty.');
+    const slug = await uniqueCategorySlug(body.slug, id);
+    if (slug !== current.slug) fields.slug = slug;
+  }
+  if (body.active !== undefined) {
+    if (typeof body.active !== 'boolean') return bad(res, 'Invalid value for "visible".');
+    fields.active = body.active;
+  }
+  const entries = Object.entries(fields);
+  if (!entries.length) return res.json({ ok: true, unchanged: true });
+
+  // Column names come from the fixed set above, never from the request.
+  const sets = entries.map(([col], i) => `${col} = $${i + 2}`).join(', ');
+  await query(`UPDATE categories SET ${sets} WHERE id = $1 AND company_id = ${Number(companyId())}`, [id, ...entries.map(([, v]) => v)]);
+  if (fields.name) {
+    const members = (await query('SELECT product_id FROM product_categories WHERE company_id = $2 AND category_id = $1', [id, companyId()])).rows.map((r) => Number(r.product_id));
+    await transaction(async (tx) => { await refreshCategoryText(tx, members); });
+  }
+  const row = (await query('SELECT id, name, slug, active FROM categories WHERE id = $1 AND company_id = $2', [id, companyId()])).rows[0];
+  res.json({ ok: true, category: row });
+}));
+
+// Delete a category. Its products stay (they just lose this label).
+app.delete('/api/admin/categories/:id', requireAdmin, requireCsrf, ah(async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  if (Number.isNaN(id)) return bad(res, 'Unknown category.');
+  const result = await transaction(async (tx) => {
+    const cat = (await tx`SELECT name FROM categories WHERE company_id = ${companyId()} AND id = ${id} FOR UPDATE`).rows[0];
+    if (!cat) return null;
+    const members = (await tx`SELECT product_id FROM product_categories WHERE company_id = ${companyId()} AND category_id = ${id}`).rows.map((r) => Number(r.product_id));
+    await tx`DELETE FROM categories WHERE company_id = ${companyId()} AND id = ${id}`; // the links go with it (ON DELETE CASCADE)
+    await refreshCategoryText(tx, members);
+    return { removed: cat.name, products: members.length };
+  });
+  if (!result) return res.status(404).json({ error: 'Category not found.' });
+  res.json({ ok: true, ...result });
+}));
+
+// Order of the category filters in the shop: JSON { ids: [categoryId, …] }, first = leftmost. Must list every category once.
+app.put('/api/admin/categories-order', requireAdmin, requireCsrf, ah(async (req, res) => {
+  const ids = req.body && req.body.ids;
+  if (!Array.isArray(ids) || ids.some((n) => !Number.isInteger(n))) return bad(res, 'Invalid order.');
+  const current = (await query('SELECT id FROM categories WHERE company_id = $1', [companyId()])).rows.map((r) => r.id);
+  if (ids.length !== current.length || new Set(ids).size !== ids.length || !ids.every((n) => current.includes(n))) {
+    return bad(res, 'The category list changed — please refresh and try again.');
+  }
+  await transaction(async (tx) => {
+    for (let i = 0; i < ids.length; i++) await tx`UPDATE categories SET sort_order = ${i + 1} WHERE company_id = ${companyId()} AND id = ${ids[i]}`;
+    await refreshCategoryText(tx, null);
+  });
+  res.json({ ok: true });
+}));
+
+app.post('/api/admin/products', requireAdmin, requireCsrf, ah(async (req, res) => {
+  const body = req.body || {};
+  const parsed = productFields(body, { partial: false });
+  if (parsed.error) return bad(res, parsed.error);
+  const f = parsed.value;
+  const quantity = body.quantity === undefined ? 0 : intField(body.quantity, 0, 1000000);
+  if (quantity === undefined) return bad(res, 'Starting stock must be a whole number, 0 or more.');
+  const catIds = categoryIdsField(body.category_ids);
+  if (catIds && catIds.error) return bad(res, catIds.error);
+
+  const slug = await uniqueSlug(f.product_name);
+  let created;
+  try {
+    created = await transaction(async (tx) => {
+      const next = (await tx`
+        SELECT COALESCE(MAX(substring(sku from '([0-9]+)$')::int), 0) + 1 AS n FROM products WHERE company_id = ${companyId()} AND sku ~ '-[0-9]+$'
+      `).rows[0].n;
+      const sku = 'SKU-' + String(next).padStart(3, '0');
+      const { rows } = await tx`
+        INSERT INTO products (company_id, product_name, slug, sku, link, colour, size, product_group, price, description, active, sort_order)
+        VALUES (${companyId()}, ${f.product_name}, ${slug}, ${sku}, ${'/products/' + slug + '.html'},
+                ${f.colour || null}, ${f.size || null}, ${f.product_group || null}, ${f.price}, ${f.description || ''}, ${f.active !== false},
+                (SELECT COALESCE(MIN(sort_order), 1) - 1 FROM products WHERE company_id = ${companyId()}))
+        RETURNING id, sku, slug
+      `;
+      await tx`
+        INSERT INTO inventory (company_id, product_id, product_name, product_slug, quantity)
+        VALUES (${companyId()}, ${sku}, ${f.product_name}, ${slug}, ${quantity})
+      `;
+      if (catIds && catIds.length) await setProductCategories(tx, rows[0].id, catIds);
+      if (quantity > 0) {
+        await tx`
+          INSERT INTO inventory_log (company_id, product_id, change, quantity_after, note, admin_email)
+          VALUES (${companyId()}, ${sku}, ${quantity}, ${quantity}, 'Starting stock', ${req.admin.email})
+        `;
+      }
+      return rows[0];
+    });
+  } catch (err) {
+    if (err.userError) return bad(res, err.userError);
+    if (err.code === '23505') return res.status(409).json({ error: 'Another product was just added — please try again.' });
+    throw err;
+  }
+  res.json({ product: { id: Number(created.id), sku: created.sku, slug: created.slug } }); // new products start at the top of the shop
+}));
+
+// Create a variant of a product: a copy (photos, description, price, categories …) that differs
+// only by title, tag and price. Variants are linked through the Group (set on both if there was none),
+// and the tag is what tells them apart on the product page.
+app.post('/api/admin/products/:id/variant', requireAdmin, requireCsrf, ah(async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  if (Number.isNaN(id)) return bad(res, 'Unknown product.');
+  const body = req.body || {};
+  const name = textField(body.name, 120);
+  const tag = textField(body.size, 40);
+  if (!name) return bad(res, 'Please enter a title (up to 120 characters).');
+  if (!tag) return bad(res, 'Please enter a tag for this variant, e.g. "200 ml".');
+  const price = priceField(body.price);
+  if (price === undefined) return bad(res, 'Please enter a price greater than 0 for this variant (rupees, up to 2 decimals).');
+  const quantity = body.quantity === undefined || body.quantity === '' ? 0 : intField(body.quantity, 0, 1000000);
+  if (quantity === undefined) return bad(res, 'Starting stock must be a whole number, 0 or more.');
+
+  const slug = await uniqueSlug(name);
+  let created;
+  try {
+    created = await transaction(async (tx) => {
+      const src = (await tx`SELECT * FROM products WHERE company_id = ${companyId()} AND id = ${id} FOR UPDATE`).rows[0];
+      if (!src) { const e = new Error('none'); e.notFound = true; throw e; }
+      if (!src.size || !src.size.trim()) {
+        const e = new Error('notag');
+        e.userError = `Give "${src.product_name}" its own tag first (e.g. 100 ml) and save, so shoppers can tell it apart from its variants.`;
+        throw e;
+      }
+      const group = src.product_group || src.product_name;
+      // Tags must tell the variants apart, including the original's.
+      const clash = (await tx`
+        SELECT 1 FROM products WHERE company_id = ${companyId()} AND (product_group = ${group} OR id = ${id}) AND lower(trim(size)) = lower(${tag})`).rows[0];
+      if (clash) { const e = new Error('dup'); e.userError = `Another variant of this product already has the tag "${tag}".`; throw e; }
+
+      const next = (await tx`
+        SELECT COALESCE(MAX(substring(sku from '([0-9]+)$')::int), 0) + 1 AS n FROM products WHERE company_id = ${companyId()} AND sku ~ '-[0-9]+$'
+      `).rows[0].n;
+      const sku = 'SKU-' + String(next).padStart(3, '0');
+      if (!src.product_group) await tx`UPDATE products SET product_group = ${group} WHERE company_id = ${companyId()} AND id = ${id}`;
+      const { rows } = await tx`
+        INSERT INTO products (company_id, product_name, slug, sku, link, colour, size, product_group, price, description, active, sort_order)
+        VALUES (${companyId()}, ${name}, ${slug}, ${sku}, ${'/products/' + slug + '.html'}, ${src.colour}, ${tag}, ${group},
+                ${price}, ${src.description || ''}, ${src.active}, ${src.sort_order == null ? null : src.sort_order})
+        RETURNING id, sku, slug, size`;
+      const newId = rows[0].id;
+      await tx`INSERT INTO inventory (company_id, product_id, product_name, product_slug, quantity) VALUES (${companyId()}, ${sku}, ${name}, ${slug}, ${quantity})`;
+      if (quantity > 0) {
+        await tx`INSERT INTO inventory_log (company_id, product_id, change, quantity_after, note, admin_email)
+                 VALUES (${companyId()}, ${sku}, ${quantity}, ${quantity}, 'Starting stock', ${req.admin.email})`;
+      }
+      await tx`INSERT INTO product_categories (company_id, product_id, category_id) SELECT ${companyId()}, ${newId}, category_id FROM product_categories WHERE company_id = ${companyId()} AND product_id = ${id}`;
+      await tx`UPDATE products SET category = ${src.category} WHERE company_id = ${companyId()} AND id = ${newId}`;
+      await tx`INSERT INTO product_images (company_id, product_id, url, data, content_type, position)
+               SELECT ${companyId()}, ${newId}, url, data, content_type, position FROM product_images WHERE company_id = ${companyId()} AND product_id = ${id} ORDER BY position, id`;
+      return rows[0];
+    });
+  } catch (err) {
+    if (err.notFound) return res.status(404).json({ error: 'Product not found.' });
+    if (err.userError) return bad(res, err.userError);
+    if (err.code === '23505') return res.status(409).json({ error: 'Another product was just added — please try again.' });
+    throw err;
+  }
+  res.json({ product: { id: Number(created.id), sku: created.sku, slug: created.slug, size: created.size } });
+}));
+
+app.put('/api/admin/products/:id', requireAdmin, requireCsrf, ah(async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  if (Number.isNaN(id)) return bad(res, 'Unknown product.');
+  const body = req.body || {};
+  const parsed = productFields(body, { partial: true });
+  if (parsed.error) return bad(res, parsed.error);
+  const fields = { ...parsed.value };
+  const catIds = categoryIdsField(body.category_ids);
+  if (catIds && catIds.error) return bad(res, catIds.error);
+
+  const current = (await query('SELECT slug, sku, price FROM products WHERE id = $1 AND company_id = $2', [id, companyId()])).rows[0];
+  if (!current) return res.status(404).json({ error: 'Product not found.' });
+
+  // The page address. Typed text is cleaned up into a slug, and a number is
+  // added ("-2") if another product already uses it.
+  let newSlug = null;
+  if (body.slug !== undefined) {
+    if (typeof body.slug !== 'string' || !body.slug.trim()) return bad(res, 'The page address (slug) can\'t be empty.');
+    const wanted = await uniqueSlug(body.slug, id);
+    if (wanted !== current.slug) { fields.slug = wanted; fields.link = '/products/' + wanted + '.html'; newSlug = wanted; }
+  }
+
+  const entries = Object.entries(fields);
+  if (!entries.length && catIds === undefined) return bad(res, 'Nothing to update.');
+
+  // Column names come from the fixed list in productFields() and the slug/link above, never from the request.
+  const sets = entries.map(([col], i) => `${col} = $${i + 2}`).join(', ');
+  const { rows } = entries.length
+    ? await query(`UPDATE products SET ${sets} WHERE id = $1 AND company_id = ${Number(companyId())} RETURNING sku, slug, product_name`, [id, ...entries.map(([, v]) => v)])
+    : { rows: [{ sku: current.sku, slug: current.slug, product_name: null }] }; // only the categories are changing
+  if (catIds !== undefined) {
+    try {
+      await transaction(async (tx) => { await setProductCategories(tx, id, catIds); });
+    } catch (err) {
+      if (err.userError) return bad(res, err.userError);
+      throw err;
+    }
+  }
+  if (fields.price !== undefined && Number(current.price) !== fields.price) {
+    await query(
+      'INSERT INTO price_log (company_id, product_id, old_price, new_price, admin_email) VALUES ($5, $1, $2, $3, $4)',
+      [current.sku || 'id-' + id, current.price, fields.price, req.admin.email, companyId()]
+    );
+  }
+  if (rows[0].sku && (fields.product_name || fields.slug)) {
+    await query('UPDATE inventory SET product_name = $1, product_slug = $2 WHERE product_id = $3 AND company_id = $4', [rows[0].product_name, rows[0].slug, rows[0].sku, companyId()]);
+  }
+  res.json({ ok: true, slug: rows[0].slug, slugChanged: !!newSlug });
+}));
+
+// Permanently remove a product (and its photos and stock record). Paid orders
+// keep their own copy of what was bought, so history is unaffected.
+app.delete('/api/admin/products/:id', requireAdmin, requireCsrf, ah(async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  if (Number.isNaN(id)) return bad(res, 'Unknown product.');
+  let removed;
+  try {
+    removed = await transaction(async (tx) => {
+      const product = (await tx`SELECT sku, product_name FROM products WHERE company_id = ${companyId()} AND id = ${id} FOR UPDATE`).rows[0];
+      if (!product) { const e = new Error('none'); e.notFound = true; throw e; }
+      if (product.sku) {
+        const inv = (await tx`SELECT reserved FROM inventory WHERE company_id = ${companyId()} AND product_id = ${product.sku} FOR UPDATE`).rows[0];
+        if (inv && inv.reserved > 0) {
+          const e = new Error('held');
+          e.userError = `${inv.reserved} unit(s) are held for a payment in progress. Wait for it to finish (or hide the product instead) and try again.`;
+          throw e;
+        }
+        await tx`DELETE FROM inventory WHERE company_id = ${companyId()} AND product_id = ${product.sku}`;
+      }
+      await tx`DELETE FROM products WHERE company_id = ${companyId()} AND id = ${id}`; // photos go with it (ON DELETE CASCADE)
+      return product;
+    });
+  } catch (err) {
+    if (err.notFound) return res.status(404).json({ error: 'Product not found.' });
+    if (err.userError) return bad(res, err.userError);
+    throw err;
+  }
+  res.json({ ok: true, removed: removed.product_name });
+}));
+
+// Change many prices at once: JSON { changes: [{ id, price }, …], note }.
+// All-or-nothing, and every change is logged. Shoppers see new prices straight
+// away (carts only hold product ids); a payment already in progress keeps the
+// price it started with, because its amount was fixed when it began.
+app.post('/api/admin/prices', requireAdmin, requireCsrf, ah(async (req, res) => {
+  const { changes, note } = req.body || {};
+  if (!Array.isArray(changes) || !changes.length || changes.length > 200) return bad(res, 'Nothing to update.');
+  const cleanNote = textField(note, 200);
+  if (cleanNote === undefined) return bad(res, 'Note is too long.');
+
+  const parsed = [];
+  const seen = new Set();
+  for (const c of changes) {
+    const id = intField(c && c.id, 1, 1000000000);
+    const price = priceField(c && c.price);
+    if (id === undefined || price === undefined) return bad(res, 'Every price must be greater than 0 (rupees, up to 2 decimals).');
+    if (seen.has(id)) return bad(res, 'A product appears twice in the list.');
+    seen.add(id);
+    parsed.push({ id, price });
+  }
+
+  let result;
+  try {
+    result = await transaction(async (tx) => {
+      let updated = 0;
+      for (const { id, price } of parsed) {
+        const row = (await tx`SELECT sku, price FROM products WHERE company_id = ${companyId()} AND id = ${id} FOR UPDATE`).rows[0];
+        if (!row) { const e = new Error('gone'); e.userError = 'A product no longer exists — please refresh the page.'; throw e; }
+        if (row.price !== null && Number(row.price) === price) continue;
+        await tx`UPDATE products SET price = ${price} WHERE company_id = ${companyId()} AND id = ${id}`;
+        await tx`
+          INSERT INTO price_log (company_id, product_id, old_price, new_price, note, admin_email)
+          VALUES (${companyId()}, ${row.sku || 'id-' + id}, ${row.price}, ${price}, ${cleanNote}, ${req.admin.email})
+        `;
+        updated++;
+      }
+      return { updated, unchanged: parsed.length - updated };
+    });
+  } catch (err) {
+    if (err.userError) return bad(res, err.userError);
+    throw err;
+  }
+  res.json(result);
+}));
+
+app.get('/api/admin/price-log', requireAdmin, ah(async (req, res) => {
+  const { rows } = await query(`
+    SELECT l.id, l.product_id AS sku, p.product_name AS name, l.old_price::float AS old_price, l.new_price::float AS new_price,
+           l.note, l.admin_email, l.created_at
+    FROM price_log l LEFT JOIN products p ON p.sku = l.product_id AND p.company_id = l.company_id
+    WHERE l.company_id = $1
+    ORDER BY l.id DESC LIMIT 100
+  `, [companyId()]);
+  res.json({ log: rows });
+}));
+
+// Set the order products appear in the shop: JSON { ids: [productId, …] }, first = top.
+// Must list every product exactly once.
+app.put('/api/admin/products-order', requireAdmin, requireCsrf, ah(async (req, res) => {
+  const ids = req.body && req.body.ids;
+  if (!Array.isArray(ids) || ids.some((n) => !Number.isInteger(n))) return bad(res, 'Invalid order.');
+  const current = (await query('SELECT id FROM products WHERE company_id = $1', [companyId()])).rows.map((r) => Number(r.id));
+  if (ids.length !== current.length || new Set(ids).size !== ids.length || !ids.every((n) => current.includes(n))) {
+    return bad(res, 'The product list changed — please refresh and try again.');
+  }
+  await transaction(async (tx) => {
+    for (let i = 0; i < ids.length; i++) await tx`UPDATE products SET sort_order = ${i + 1} WHERE company_id = ${companyId()} AND id = ${ids[i]}`;
+  });
+  res.json({ ok: true });
+}));
+
+// What page address a name would get ("my-product", or "my-product-2" if taken) — shown while typing a new product's name.
+app.get('/api/admin/slug-preview', requireAdmin, ah(async (req, res) => {
+  const name = typeof req.query.name === 'string' ? req.query.name.trim().slice(0, 120) : '';
+  if (!name) return res.json({ slug: '' });
+  const except = parseInt(req.query.except, 10) || 0; // the product being edited keeps its own slug
+  res.json({ slug: await uniqueSlug(name, except) });
+}));
+
+// ---- Delivery charges (two groups: Maharashtra + Gujarat, and all other states) ----
+app.get('/api/admin/shipping', requireAdmin, ah(async (req, res) => {
+  res.json(await getShippingCharges());
+}));
+
+app.put('/api/admin/shipping', requireAdmin, requireCsrf, ah(async (req, res) => {
+  const body = req.body || {};
+  const out = {};
+  for (const [field, label] of [['reduced', 'Maharashtra & Gujarat'], ['standard', 'Other states']]) {
+    const raw = body[field];
+    const n = typeof raw === 'number' ? raw : Number(String(raw == null ? '' : raw).trim());
+    if (String(raw).trim() === '' || !Number.isFinite(n) || n < 0 || n > MAX_CHARGE) {
+      return bad(res, `"${label}" must be an amount from 0 to ${MAX_CHARGE}.`);
+    }
+    out[field] = Math.round(n * 100) / 100;
+  }
+  await saveShippingCharges(out);
+  res.json(out);
+}));
+
+// ---- Store settings: name, custom domain and this store's own credentials ----
+// Secret values (Razorpay secret, SMTP password …) are never sent back to the
+// browser — only whether they are set. A blank field on save means "keep as is";
+// "clear: [field]" removes one.
+const HOSTNAME_RE = /^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+
+app.get('/api/admin/settings', requireAdmin, ah(async (req, res) => {
+  const c = currentCompany();
+  const cfg = await getConfig();
+  const fields = {};
+  for (const [k, def] of Object.entries(CONFIG_FIELDS)) {
+    fields[k] = def.secret ? { secret: true, set: !!cfg[k] } : { secret: false, set: !!cfg[k], value: cfg[k] || '' };
+  }
+  const row = (await query('SELECT name, slug, custom_domain FROM companies WHERE id = $1', [c.id])).rows[0];
+  res.json({
+    store: { name: row.name, slug: row.slug, customDomain: row.custom_domain || '' },
+    fields,
+    webhookUrl: `${req.protocol}://${req.get('host')}/api/razorpay-webhook`
+  });
+}));
+
+app.put('/api/admin/settings', requireAdmin, requireCsrf, ah(async (req, res) => {
+  const body = req.body || {};
+  const c = currentCompany();
+
+  if (body.name !== undefined) {
+    const name = textField(body.name, 60);
+    if (!name || name.length < 2) return bad(res, 'Please enter a store name (2–60 characters).');
+    await query('UPDATE companies SET name = $1 WHERE id = $2', [name, c.id]);
+  }
+  if (body.customDomain !== undefined) {
+    const d = typeof body.customDomain === 'string' ? body.customDomain.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '') : null;
+    if (d === null) return bad(res, 'Invalid domain.');
+    const root = platformDomain();
+    if (d && (!HOSTNAME_RE.test(d) || (root && (d === root || d.endsWith('.' + root))))) {
+      return bad(res, 'Enter a domain you own, like shop.example.com (not an address under ' + (root || 'the platform') + ').');
+    }
+    try {
+      await query('UPDATE companies SET custom_domain = $1 WHERE id = $2', [d || null, c.id]);
+    } catch (err) {
+      if (err.code === '23505') return bad(res, 'That domain is already used by another store.');
+      throw err;
+    }
+  }
+
+  const values = {};
+  for (const [k, def] of Object.entries(CONFIG_FIELDS)) {
+    const v = body.config && body.config[k];
+    if (v === undefined || v === null) continue;
+    if (typeof v !== 'string') return bad(res, 'Invalid value for ' + k + '.');
+    const t = v.trim();
+    if (t.length > def.max) return bad(res, `A value is too long (max ${def.max} characters).`);
+    if (t !== '') values[k] = t;
+  }
+  for (const k of Array.isArray(body.clear) ? body.clear : []) if (CONFIG_FIELDS[k]) values[k] = '';
+  if (values.smtp_port !== undefined && values.smtp_port !== '' && !/^\d{2,5}$/.test(values.smtp_port)) return bad(res, 'SMTP port must be a number.');
+  await saveConfig(values);
+  forgetCompany();
+  res.json({ ok: true });
+}));
+
+// ---- Editable site content (text + images on the homepage) ----
+function siteContentView(rows) {
+  const texts = {}, images = {};
+  for (const r of rows) {
+    if (r.has_image) images[r.key] = `/api/site-image/${r.key}?v=${r.version}`;
+    else if (r.value != null && r.value !== '') texts[r.key] = r.value;
+  }
+  return { texts, images };
+}
+const SITE_ROWS = 'SELECT key, value, (image_data IS NOT NULL) AS has_image, version FROM site_content WHERE company_id = $1';
+
+// Public: only what the admin has changed; the page keeps its built-in text for the rest.
+app.get('/api/site-content', ah(async (req, res) => {
+  res.set('Cache-Control', 'public, max-age=30');
+  res.json(siteContentView((await query(SITE_ROWS, [companyId()])).rows));
+}));
+
+app.get('/api/site-image/:key', ah(async (req, res) => {
+  const { rows } = await query('SELECT image_data, content_type FROM site_content WHERE company_id = $2 AND key = $1 AND image_data IS NOT NULL', [req.params.key, companyId()]);
+  if (!rows[0]) return res.status(404).end();
+  res.set({ 'Content-Type': rows[0].content_type, 'Cache-Control': 'public, max-age=31536000, immutable', 'Content-Security-Policy': "default-src 'none'; sandbox" });
+  res.send(rows[0].image_data);
+}));
+
+app.get('/api/admin/site-content', requireAdmin, ah(async (req, res) => {
+  res.json({ fields: CMS_FIELDS, ...siteContentView((await query(SITE_ROWS, [companyId()])).rows) });
+}));
+
+// Save text fields: { values: { key: "text" } }. An empty string puts the built-in text back.
+app.put('/api/admin/site-content', requireAdmin, requireCsrf, ah(async (req, res) => {
+  const values = req.body && req.body.values;
+  if (!values || typeof values !== 'object') return bad(res, 'Nothing to save.');
+  for (const [key, raw] of Object.entries(values)) {
+    const f = CMS_BY_KEY.get(key);
+    if (!f || f.type === 'image' || typeof raw !== 'string') return bad(res, `Unknown field: ${key}`);
+    const v = raw.trim();
+    if (v.length > f.max) return bad(res, `"${f.label}" is too long (max ${f.max} characters).`);
+    if (v === '') await query('UPDATE site_content SET value = NULL, updated_at = now() WHERE company_id = $2 AND key = $1', [key, companyId()]);
+    else await query(`INSERT INTO site_content (company_id, key, value) VALUES ($3, $1, $2)
+      ON CONFLICT (company_id, key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`, [key, v, companyId()]);
+  }
+  res.json({ ok: true });
+}));
+
+app.post('/api/admin/site-image/:key', requireAdmin, requireCsrf, ah(async (req, res) => {
+  const f = CMS_BY_KEY.get(req.params.key);
+  const b64 = req.body && req.body.data;
+  if (!f || f.type !== 'image') return res.status(404).json({ error: 'Unknown image.' });
+  if (typeof b64 !== 'string') return bad(res, 'No image received.');
+  const buf = Buffer.from(b64, 'base64');
+  if (buf.length > MAX_PHOTO_BYTES) return bad(res, 'That photo is too large (max about 3 MB).');
+  const type = imageType(buf);
+  if (!type) return bad(res, 'Please upload a JPG, PNG or WebP photo.');
+  const { rows } = await query(`INSERT INTO site_content (company_id, key, image_data, content_type) VALUES ($4, $1, $2, $3)
+    ON CONFLICT (company_id, key) DO UPDATE SET image_data = EXCLUDED.image_data, content_type = EXCLUDED.content_type,
+      version = site_content.version + 1, updated_at = now() RETURNING version`, [f.key, buf, type, companyId()]);
+  res.json({ url: `/api/site-image/${f.key}?v=${rows[0].version}` });
+}));
+
+app.delete('/api/admin/site-image/:key', requireAdmin, requireCsrf, ah(async (req, res) => {
+  if (!CMS_BY_KEY.has(req.params.key)) return res.status(404).json({ error: 'Unknown image.' });
+  await query('UPDATE site_content SET image_data = NULL, content_type = NULL, version = version + 1, updated_at = now() WHERE company_id = $2 AND key = $1', [req.params.key, companyId()]);
+  res.json({ ok: true });
+}));
+
+// Upload one photo: JSON { data: <base64 of the image file> }.
+app.post('/api/admin/products/:id/images', requireAdmin, requireCsrf, ah(async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  const b64 = req.body && req.body.data;
+  if (Number.isNaN(id) || typeof b64 !== 'string') return bad(res, 'No image received.');
+  const buf = Buffer.from(b64, 'base64');
+  if (buf.length > MAX_PHOTO_BYTES) return bad(res, 'That photo is too large (max about 3 MB).');
+  const type = imageType(buf);
+  if (!type) return bad(res, 'Please upload a JPG, PNG or WebP photo.');
+
+  const product = (await query('SELECT id FROM products WHERE id = $1 AND company_id = $2', [id, companyId()])).rows[0];
+  if (!product) return res.status(404).json({ error: 'Product not found.' });
+  const count = (await query('SELECT count(*)::int AS n, COALESCE(MAX(position), -1) AS last FROM product_images WHERE product_id = $1 AND company_id = $2', [id, companyId()])).rows[0];
+  if (count.n >= MAX_PHOTOS_PER_PRODUCT) return bad(res, `A product can have up to ${MAX_PHOTOS_PER_PRODUCT} photos.`);
+
+  const { rows } = await query(
+    'INSERT INTO product_images (company_id, product_id, data, content_type, position) VALUES ($5, $1, $2, $3, $4) RETURNING id',
+    [id, buf, type, count.last + 1, companyId()]
+  );
+  res.json({ image: { id: rows[0].id, url: '/api/images/' + rows[0].id } });
+}));
+
+// Swap a photo's image (after cropping) keeping its place in the gallery. A
+// new row is made rather than editing the old one: uploaded photos are cached
+// by their id, so a new id is what makes browsers pick up the change.
+app.post('/api/admin/images/:id/replace', requireAdmin, requireCsrf, ah(async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  const b64 = req.body && req.body.data;
+  if (Number.isNaN(id) || typeof b64 !== 'string') return bad(res, 'No image received.');
+  const buf = Buffer.from(b64, 'base64');
+  if (buf.length > MAX_PHOTO_BYTES) return bad(res, 'That photo is too large (max about 3 MB).');
+  const type = imageType(buf);
+  if (!type) return bad(res, 'Please upload a JPG, PNG or WebP photo.');
+  const newId = await transaction(async (tx) => {
+    const { rows } = await tx`SELECT product_id, position FROM product_images WHERE company_id = ${companyId()} AND id = ${id}`;
+    if (!rows[0]) return null;
+    const ins = await tx`
+      INSERT INTO product_images (company_id, product_id, data, content_type, position)
+      VALUES (${companyId()}, ${rows[0].product_id}, ${buf}, ${type}, ${rows[0].position}) RETURNING id`;
+    await tx`DELETE FROM product_images WHERE company_id = ${companyId()} AND id = ${id}`;
+    return ins.rows[0].id;
+  });
+  if (!newId) return res.status(404).json({ error: 'Photo not found.' });
+  res.json({ image: { id: newId, url: '/api/images/' + newId } });
+}));
+
+app.delete('/api/admin/images/:id', requireAdmin, requireCsrf, ah(async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  if (Number.isNaN(id)) return bad(res, 'Unknown photo.');
+  const { rowCount } = await query('DELETE FROM product_images WHERE id = $1 AND company_id = $2', [id, companyId()]);
+  if (!rowCount) return res.status(404).json({ error: 'Photo not found.' });
+  res.json({ ok: true });
+}));
+
+// Reorder a product's photos: JSON { ids: [photoId, …] } — the first is the cover.
+app.put('/api/admin/products/:id/images/order', requireAdmin, requireCsrf, ah(async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  const ids = req.body && req.body.ids;
+  if (Number.isNaN(id) || !Array.isArray(ids) || ids.some((n) => !Number.isInteger(n))) return bad(res, 'Invalid order.');
+  const current = (await query('SELECT id FROM product_images WHERE product_id = $1 AND company_id = $2', [id, companyId()])).rows.map((r) => r.id);
+  if (ids.length !== current.length || !ids.every((n) => current.includes(n))) {
+    return bad(res, 'The photo list changed — please refresh and try again.');
+  }
+  await transaction(async (tx) => {
+    for (let i = 0; i < ids.length; i++) await tx`UPDATE product_images SET position = ${i} WHERE company_id = ${companyId()} AND id = ${ids[i]} AND product_id = ${id}`;
+  });
+  res.json({ ok: true });
+}));
+
+// No app.listen() / static file serving here — Vercel serves everything
+// outside /api as static files directly, and invokes this file as a
+// serverless function only for /api/* requests (see vercel.json).
+// Adds a `payments` row (and paid_at) for paid orders that were settled before
+// the payments table existed. Used by scripts/reconcile-payments.js.
+async function backfillPayments() {
+  const { rows } = await sql`
+    SELECT o.*, c.slug AS store_slug, c.name AS store_name FROM orders o JOIN companies c ON c.id = o.company_id
+    WHERE o.razorpay_payment_id IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.company_id = o.company_id AND p.razorpay_payment_id = o.razorpay_payment_id)
+  `;
+  const out = [];
+  for (const o of rows) {
+    // recordPayment talks to that order's own Razorpay account, so run it as that store.
+    await runWith({ id: o.company_id, slug: o.store_slug, name: o.store_name }, async () => {
+      await recordPayment(o, o.razorpay_payment_id, { signature: o.razorpay_signature, source: 'reconcile' }, o.status === 'refund_needed' ? 'refund_needed' : 'paid');
+      if (!o.paid_at && o.status === 'paid') {
+        const rec = await sql`SELECT details FROM payments WHERE company_id = ${o.company_id} AND razorpay_payment_id = ${o.razorpay_payment_id}`;
+        const created = rec.rows[0] && rec.rows[0].details && rec.rows[0].details.created_at;
+        if (created) await sql`UPDATE orders SET paid_at = to_timestamp(${created}) WHERE company_id = ${o.company_id} AND id = ${o.id}`;
+      }
+    });
+    out.push(`${o.store_slug} #${o.id}`);
+  }
+  return out;
+}
+
+module.exports = app;
+module.exports.backfillPayments = backfillPayments;
+module.exports.reconcilePendingOrders = reconcilePendingOrders;

@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Your Cart — YouSellUp</title>
+<link rel="icon" type="image/svg+xml" href="/media/logo.svg">
+<link rel="apple-touch-icon" href="/media/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@500;600;700&family=Poppins:wght@300;400;500;600&display=swap" rel="stylesheet">
+<script src="/js/store.js"></script>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<header>
+  <div class="logo"><a href="index.html">YouSellUp</a></div>
+  <nav>
+    <a href="index.html#collection">Shop</a>
+    <a href="index.html#story">Our Story</a>
+    <a href="index.html#contact">Contact</a>
+    <a href="cart.html" id="navCartLink">Cart</a>
+    <a href="account.html" id="navAccountLink">Login</a>
+  </nav>
+</header>
+
+<section class="shop-wrap">
+  <h1>Your Cart</h1>
+  <div id="cartContent">
+    <p class="cart-empty">Loading your cart…</p>
+  </div>
+</section>
+
+<script src="js/auth.js"></script>
+<script>
+  const cartContent = document.getElementById('cartContent');
+
+  function formatRupees(n) {
+    return '₹' + n.toLocaleString('en-IN');
+  }
+
+  function renderEmpty(message) {
+    cartContent.innerHTML = `
+      <div class="cart-empty">
+        <p>${message}</p>
+        <a href="index.html#collection" class="btn">Shop the Collection</a>
+      </div>
+    `;
+  }
+
+  function renderCart(cart) {
+    if (!cart.items.length) {
+      renderEmpty('Your cart is empty.');
+      return;
+    }
+
+    const rows = cart.items.map((item) => `
+      <div class="cart-row" data-product-id="${ffEscapeHtml(item.productId)}">
+        <img src="${ffEscapeHtml(item.image)}" alt="${ffEscapeHtml(item.name)}">
+        <div class="cart-row-info">
+          <h3>${ffEscapeHtml(item.name)}</h3>
+          <div class="cart-row-price">${formatRupees(item.price)} each</div>
+        </div>
+        <div class="cart-row-qty">Qty: ${item.qty}</div>
+        <div class="cart-row-total">${formatRupees(item.lineTotal)}</div>
+        <button class="cart-row-remove" data-product-id="${ffEscapeHtml(item.productId)}">Remove</button>
+      </div>
+    `).join('');
+
+    cartContent.innerHTML = `
+      ${rows}
+      <div class="cart-summary">
+        <span>Total</span>
+        <span>${formatRupees(cart.total)}</span>
+      </div>
+      <p class="pay-hint" style="text-align:right;">Delivery charge is added at checkout.</p>
+      <div class="cart-actions">
+        <a href="index.html#collection" class="btn" style="background:transparent;color:var(--ink);border:1px solid var(--ink);">Keep Shopping</a>
+        <a href="checkout.html" class="btn">Proceed to Checkout</a>
+      </div>
+    `;
+
+    document.querySelectorAll('.cart-row-remove').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const csrf = await ffEnsureCsrf();
+        const res = await fetch('/api/cart/remove', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf || '' },
+          credentials: 'same-origin',
+          body: JSON.stringify({ productId: btn.dataset.productId, all: true })
+        });
+        const data = await res.json();
+        ffUpdateCartBadge(data);
+        renderCart(data);
+      });
+    });
+  }
+
+  (async function loadCart() {
+    // Paid earlier but the page closed before we heard back? Go to that order.
+    const recovered = await ffRecoverPayment();
+    if (recovered) {
+      window.location.href = `order-confirmation.html?id=${recovered.id}`;
+      return;
+    }
+    const cart = await ffFetchCart();
+    renderCart(cart);
+  })();
+</script>
+<script src="/js/nav.js"></script>
+</body>
+</html>
