@@ -1,4 +1,4 @@
-# Fresh Fusion — Customer Guide
+# Customer Guide
 
 Everything you need to shop with us, from picking a product to receiving your parcel.
 

@@ -1,8 +1,8 @@
 {
-  "name": "fresh-fusion-store",
+  "name": "yousellup",
   "version": "1.0.0",
   "private": true,
-  "description": "Fresh Fusion beauty store — static frontend + Vercel serverless API (Supabase-backed accounts, inventory, cart, orders)",
+  "description": "YouSellUp \u2014 multi-tenant store platform: static storefront + Vercel serverless API on shared Supabase Postgres, tenants separated by company_id",
   "scripts": {
     "init-db": "node scripts/init-db.js",
     "seed": "node scripts/seed-products.js",

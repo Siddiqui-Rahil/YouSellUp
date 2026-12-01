@@ -1,11 +1,12 @@
 // Order confirmation emails over SMTP (Brevo's free relay, or any SMTP server).
-// Env vars (set in Vercel → Settings → Environment Variables):
-//   SMTP_USER  — the SMTP login shown in Brevo → SMTP & API → SMTP (looks like xxxx@smtp-brevo.com)
-//   SMTP_PASS  — the SMTP key from the same page (starts with xsmtpsib-)
-//   EMAIL_FROM — e.g. "Fresh Fusion <you@example.com>"; the address must be a verified sender in Brevo
-//   SMTP_HOST / SMTP_PORT — optional; default smtp-relay.brevo.com / 587
-// If SMTP_USER or SMTP_PASS is unset, emails are skipped.
+// Each store can set its own SMTP login and sender in admin → Settings. A store
+// that hasn't falls back to the platform's env vars (SMTP_USER, SMTP_PASS,
+// EMAIL_FROM, optional SMTP_HOST / SMTP_PORT — default smtp-relay.brevo.com / 587),
+// with the store's name shown as the sender name. If neither is set, emails are skipped.
 const nodemailer = require('nodemailer');
+const { currentCompany, getConfig } = require('./tenant');
+
+const storeName = () => (currentCompany() && currentCompany().name) || 'Our store';
 
 const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -36,7 +37,7 @@ function buildOrderEmail(user, order) {
     </table>
     <h2 style="font-size:15px;margin-bottom:4px">Delivery address</h2>
     <p style="font-size:14px;white-space:pre-line;margin-top:0">${esc(order.address)}</p>
-    <p style="font-size:12px;color:#a39a8d">Fresh Fusion</p>
+    <p style="font-size:12px;color:#a39a8d">${esc(storeName())}</p>
   </div>`;
 
   const text = [
@@ -51,7 +52,7 @@ function buildOrderEmail(user, order) {
     order.address
   ].join('\n');
 
-  return { subject: `Your Fresh Fusion order #${order.id} is confirmed`, html, text };
+  return { subject: `Your ${storeName()} order #${order.id} is confirmed`, html, text };
 }
 
 function buildShippedEmail(user, order, shipment) {
@@ -65,7 +66,7 @@ function buildShippedEmail(user, order, shipment) {
     ${shipment.note ? `<p style="font-size:14px;white-space:pre-line">${esc(shipment.note)}</p>` : ''}
     <h2 style="font-size:15px;margin-bottom:4px">Delivering to</h2>
     <p style="font-size:14px;white-space:pre-line;margin-top:0">${esc(order.address)}</p>
-    <p style="font-size:12px;color:#a39a8d">Fresh Fusion</p>
+    <p style="font-size:12px;color:#a39a8d">${esc(storeName())}</p>
   </div>`;
   const text = [
     `Your order is on its way, ${user.name}!`,
@@ -75,22 +76,40 @@ function buildShippedEmail(user, order, shipment) {
     ...(shipment.note ? ['', shipment.note] : []),
     '', 'Delivering to:', order.address
   ].join('\n');
-  return { subject: `Your Fresh Fusion order #${order.id} has shipped`, html, text };
+  return { subject: `Your ${storeName()} order #${order.id} has shipped`, html, text };
 }
 
-let transport;
-function getTransport() {
-  if (!transport) {
-    transport = nodemailer.createTransport({
-      host: process.env.SMTP_HOST || 'smtp-relay.brevo.com',
-      port: Number(process.env.SMTP_PORT) || 587,
-      secure: false, // STARTTLS on 587
-      requireTLS: true,
-      auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
+const transports = new Map(); // one per distinct SMTP login
+function getTransport(smtp) {
+  const key = [smtp.host, smtp.port, smtp.user, smtp.pass].join('|');
+  if (!transports.has(key)) {
+    if (transports.size > 50) transports.clear();
+    transports.set(key, nodemailer.createTransport({
+      host: smtp.host,
+      port: smtp.port,
+      secure: smtp.port === 465,
+      requireTLS: smtp.port !== 465, // STARTTLS on 587
+      auth: { user: smtp.user, pass: smtp.pass },
       connectionTimeout: 8000, greetingTimeout: 8000, socketTimeout: 10000
-    });
+    }));
   }
-  return transport;
+  return transports.get(key);
+}
+
+// The store's own SMTP details if it has set them, else the platform's.
+// `from` for the platform's fallback shows the store's name as the sender.
+async function smtpFor() {
+  const c = await getConfig();
+  if (c.smtp_user && c.smtp_pass && c.email_from) {
+    return { host: c.smtp_host || 'smtp-relay.brevo.com', port: Number(c.smtp_port) || 587, user: c.smtp_user, pass: c.smtp_pass, from: c.email_from };
+  }
+  const e = process.env;
+  if (e.SMTP_USER && e.SMTP_PASS && e.EMAIL_FROM) {
+    const address = (e.EMAIL_FROM.match(/<([^>]+)>/) || [null, e.EMAIL_FROM])[1].trim();
+    const name = storeName().replace(/["<>\r\n]/g, '');
+    return { host: e.SMTP_HOST || 'smtp-relay.brevo.com', port: Number(e.SMTP_PORT) || 587, user: e.SMTP_USER, pass: e.SMTP_PASS, from: `"${name}" <${address}>` };
+  }
+  return null;
 }
 
 // Never throws: an email problem must not fail an order that's already placed.
@@ -104,13 +123,14 @@ async function sendShippedEmail(user, order, shipment) {
 
 async function deliver(user, build) {
   if (!user || !user.email) return false; // guest checkout without an email
-  if (!process.env.SMTP_USER || !process.env.SMTP_PASS || !process.env.EMAIL_FROM) {
-    console.warn('SMTP_USER / SMTP_PASS / EMAIL_FROM not set — skipping order confirmation email.');
+  const smtp = await smtpFor();
+  if (!smtp) {
+    console.warn('No SMTP settings for this store (or the platform) — skipping email.');
     return false;
   }
   try {
     const { subject, html, text } = build();
-    await getTransport().sendMail({ from: process.env.EMAIL_FROM, to: user.email, subject, html, text });
+    await getTransport(smtp).sendMail({ from: smtp.from, to: user.email, subject, html, text });
     return true;
   } catch (err) {
     console.error('Could not send order confirmation email:', err.message);

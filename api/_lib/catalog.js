@@ -2,6 +2,7 @@
 // inventory). This replaced an old hard-coded product list, so prices,
 // stock and photos can be changed from the /admin portal.
 const { query } = require('./db');
+const { companyId } = require('./tenant');
 
 // Fixed SQL (no user input): the product row, its first photo and its stock.
 const SELECT_PRODUCT = `
@@ -14,8 +15,9 @@ const SELECT_PRODUCT = `
                                    ORDER BY c.sort_order, c.id)
                      FROM product_categories pc JOIN categories c ON c.id = pc.category_id
                     WHERE pc.product_id = p.id), '[]'::json) AS categories
-  FROM products p LEFT JOIN inventory i ON i.product_id = p.sku
+  FROM products p LEFT JOIN inventory i ON i.product_id = p.sku AND i.company_id = p.company_id
 `;
+// Every read is limited to the current store. $1 is always the company id.
 
 function shape(r) {
   return {
@@ -42,7 +44,7 @@ function shape(r) {
 // One product on sale, by SKU (e.g. 'FF-018'). null if unknown or hidden.
 async function getProduct(sku) {
   if (typeof sku !== 'string') return null;
-  const { rows } = await query(`${SELECT_PRODUCT} WHERE p.sku = $1 AND p.active`, [sku]);
+  const { rows } = await query(`${SELECT_PRODUCT} WHERE p.company_id = $1 AND p.sku = $2 AND p.active`, [companyId(), sku]);
   return rows[0] ? shape(rows[0]) : null;
 }
 
@@ -50,25 +52,25 @@ async function getProduct(sku) {
 async function getProducts(skus) {
   const unique = [...new Set(skus.filter((s) => typeof s === 'string'))];
   if (!unique.length) return new Map();
-  const { rows } = await query(`${SELECT_PRODUCT} WHERE p.sku = ANY($1) AND p.active`, [unique]);
+  const { rows } = await query(`${SELECT_PRODUCT} WHERE p.company_id = $1 AND p.sku = ANY($2) AND p.active`, [companyId(), unique]);
   return new Map(rows.map((r) => [r.sku, shape(r)]));
 }
 
 // One product on sale, by slug (for its page).
 async function getProductBySlug(slug) {
-  const { rows } = await query(`${SELECT_PRODUCT} WHERE p.slug = $1 AND p.active`, [slug]);
+  const { rows } = await query(`${SELECT_PRODUCT} WHERE p.company_id = $1 AND p.slug = $2 AND p.active`, [companyId(), slug]);
   return rows[0] ? shape(rows[0]) : null;
 }
 
 // Everything on sale, in the order set from /admin (the shop grid).
 async function listCatalog() {
-  const { rows } = await query(`${SELECT_PRODUCT} WHERE p.active AND p.sku IS NOT NULL ORDER BY p.sort_order NULLS LAST, p.sku`);
+  const { rows } = await query(`${SELECT_PRODUCT} WHERE p.company_id = $1 AND p.active AND p.sku IS NOT NULL ORDER BY p.sort_order NULLS LAST, p.sku`, [companyId()]);
   return rows.map(shape);
 }
 
 // Everything, including hidden products (admin portal).
 async function listAll() {
-  const { rows } = await query(`${SELECT_PRODUCT} ORDER BY p.sort_order NULLS LAST, p.sku NULLS LAST, p.id`);
+  const { rows } = await query(`${SELECT_PRODUCT} WHERE p.company_id = $1 ORDER BY p.sort_order NULLS LAST, p.sku NULLS LAST, p.id`, [companyId()]);
   return rows.map(shape);
 }
 

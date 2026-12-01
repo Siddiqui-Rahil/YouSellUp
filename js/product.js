@@ -6,8 +6,11 @@
   const slug = (location.pathname.match(/\/([a-z0-9-]+?)(?:\.html)?$/i) || [])[1];
   if (!root || !slug) return;
 
+  await window.ffStorePromise; // so the store's name is known for the page title
+  const brand = window.ffStoreName || 'YouSellUp';
+
   const notFound = () => {
-    document.title = 'Product not found — Fresh Fusion';
+    document.title = 'Product not found — ' + brand;
     root.innerHTML = `
       <div class="cart-empty">
         <p>We couldn’t find that product.</p>
@@ -48,7 +51,7 @@
        <p class="pdp-buy-msg" id="pdpBuyMsg"></p>`
     : `<button class="btn notify-btn" data-product="${name}" data-sku="${ffEscapeHtml(p.sku)}">Notify Me</button>`;
 
-  document.title = p.name + ' — Fresh Fusion';
+  document.title = p.name + ' — ' + brand;
   root.innerHTML = `
     <span class="breadcrumb"><a href="/index.html#collection">Shop</a> / ${name}</span>
     <div class="pdp-grid">

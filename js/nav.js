@@ -29,7 +29,7 @@
   drawer.setAttribute('aria-label', 'Menu');
   drawer.innerHTML = `
     <div class="drawer-head">
-      <span class="drawer-title">Fresh Fusion</span>
+      <span class="drawer-title">${window.ffStoreName || 'YouSellUp'}</span>
       <button type="button" class="drawer-close" aria-label="Close menu">&times;</button>
     </div>
     <div class="drawer-links"></div>`;

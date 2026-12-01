@@ -1,4 +1,4 @@
-// ---------- Fresh Fusion admin portal (/admin) ----------
+// ---------- Store admin portal (/admin) ----------
 // Inventory (add / reduce / set), products (add, edit, hide) and photos.
 // Everything here is checked again on the server — this page only talks to
 // /api/admin/*, which requires an admin account and a CSRF token.
@@ -299,6 +299,7 @@
         <button class="admin-tab" data-tab="categories">Categories</button>
         <button class="admin-tab" data-tab="order">Shop order</button>
         <button class="admin-tab" data-tab="delivery">Delivery</button>
+        <button class="admin-tab" data-tab="settings">Settings</button>
         <button class="admin-tab" data-tab="site">Site content</button>
         <button class="admin-tab" data-tab="activity">Activity</button>
         <button class="admin-tab" data-tab="guide">Guide</button>
@@ -310,7 +311,7 @@
 
   function renderTab() {
     root.querySelectorAll('.admin-tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
-    ({ orders: renderOrders, inventory: renderInventory, prices: renderPrices, products: renderProducts, categories: renderCategories, order: renderOrder, delivery: renderDelivery, site: renderSite, activity: renderActivity, guide: renderGuide })[tab]();
+    ({ orders: renderOrders, inventory: renderInventory, prices: renderPrices, products: renderProducts, categories: renderCategories, order: renderOrder, delivery: renderDelivery, settings: renderSettings, site: renderSite, activity: renderActivity, guide: renderGuide })[tab]();
   }
 
   const thumb = (p) => p.image
@@ -880,6 +881,74 @@
     });
   }
 
+  // ---------- Settings: store name, domain and this store's own accounts ----------
+  // Each store connects its own Razorpay (payments), and optionally Delhivery
+  // (PIN-code delivery check) and an SMTP account (order emails). Secret values are
+  // never sent back here; a blank box means "keep what is saved".
+  async function renderSettings() {
+    const panel = $('#adminPanel');
+    panel.innerHTML = '<p class="cart-empty">Loading…</p>';
+    let s;
+    try { s = await api('GET', '/api/admin/settings'); } catch (err) { panel.innerHTML = ''; return fail(err); }
+    const f = s.fields;
+    const field = (key, label, opts = {}) => {
+      const d = f[key];
+      const saved = d.set && d.secret;
+      return `<label class="site-field"><span class="site-label">${label}</span>
+        <input type="${d.secret ? 'password' : 'text'}" data-cfg="${key}" autocomplete="off" maxlength="200"
+          value="${d.secret ? '' : esc(d.value || '')}" placeholder="${saved ? 'Saved — leave blank to keep' : (opts.placeholder || '')}">
+        ${saved ? `<button type="button" class="btn-link" data-clear="${key}">Remove saved value</button>` : ''}</label>`;
+    };
+    panel.innerHTML = `
+      <div class="admin-card">
+        <h2>Store</h2>
+        <label class="site-field"><span class="site-label">Store name</span>
+          <input type="text" id="setName" maxlength="60" value="${esc(s.store.name)}"></label>
+        <label class="site-field"><span class="site-label">Your own domain (optional)</span>
+          <input type="text" id="setDomain" maxlength="253" value="${esc(s.store.customDomain)}" placeholder="shop.yourdomain.com"></label>
+        <p class="admin-muted">Your store is always available at its <strong>${esc(s.store.slug)}</strong> address. To use your own domain, add it here, point its DNS (a CNAME) to the platform, and add the domain to the hosting project.</p>
+      </div>
+      <div class="admin-card">
+        <h2>Payments — Razorpay</h2>
+        <p class="admin-muted">Customers pay into <strong>your</strong> Razorpay account. Without these keys your store can't take orders. Find them in Razorpay → Settings → API keys.</p>
+        ${field('razorpay_key_id', 'Key ID', { placeholder: 'rzp_live_…' })}
+        ${field('razorpay_key_secret', 'Key secret')}
+        ${field('razorpay_webhook_secret', 'Webhook secret (optional)')}
+        <p class="admin-muted">Optional but recommended: in Razorpay → Settings → Webhooks add <code>${esc(s.webhookUrl)}</code> with the events <em>payment.captured</em> and <em>order.paid</em>, and use the same secret here. It confirms payments even if a customer closes the tab.</p>
+      </div>
+      <div class="admin-card">
+        <h2>Delivery check — Delhivery (optional)</h2>
+        <p class="admin-muted">With a Delhivery token, checkout verifies that the customer's PIN code is deliverable and picks the delivery charge by state. Without one, every PIN code is accepted and the standard charge applies.</p>
+        ${field('delhivery_token', 'Delhivery API token')}
+      </div>
+      <div class="admin-card">
+        <h2>Order emails (optional)</h2>
+        <p class="admin-muted">Send order and shipping emails from your own SMTP account (for example Brevo). Leave empty to use the platform's sender, with your store name.</p>
+        ${field('smtp_host', 'SMTP host', { placeholder: 'smtp-relay.brevo.com' })}
+        ${field('smtp_port', 'SMTP port', { placeholder: '587' })}
+        ${field('smtp_user', 'SMTP login')}
+        ${field('smtp_pass', 'SMTP password')}
+        ${field('email_from', 'Send from', { placeholder: 'Your Store <you@yourdomain.com>' })}
+      </div>
+      <button type="button" class="btn-small" id="setSave">Save settings</button>`;
+    const clear = new Set();
+    panel.querySelectorAll('[data-clear]').forEach((b) => b.addEventListener('click', () => {
+      clear.add(b.dataset.clear);
+      const input = panel.querySelector(`[data-cfg="${b.dataset.clear}"]`);
+      input.placeholder = 'Will be removed when you save';
+      b.remove();
+    }));
+    $('#setSave').addEventListener('click', async () => {
+      const config = {};
+      panel.querySelectorAll('[data-cfg]').forEach((i) => { if (i.value.trim() !== '') config[i.dataset.cfg] = i.value.trim(); });
+      try {
+        await api('PUT', '/api/admin/settings', { name: $('#setName').value, customDomain: $('#setDomain').value, config, clear: [...clear] });
+        toast('Settings saved.');
+        renderSettings();
+      } catch (err) { fail(err); }
+    });
+  }
+
   // ---------- Site content: edit homepage text and images ----------
   async function renderSite() {
     const panel = $('#adminPanel');
@@ -942,9 +1011,9 @@
     $('#adminPanel').innerHTML = `
       <div class="admin-card">
         <h2>Categories</h2>
-        <p class="admin-muted">These are the filters shoppers see above the products on the shop page (for example Skincare, Makeup, Fragrance). A product can be in several. Assign products on the <strong>Products &amp; photos</strong> tab. Drag a row, or use the arrows, to change the order the filters appear in. A hidden category (or one with no products) isn't shown to shoppers.</p>
+        <p class="admin-muted">These are the filters shoppers see above the products on the shop page (for example Clothing, Home, Gifts). A product can be in several. Assign products on the <strong>Products &amp; photos</strong> tab. Drag a row, or use the arrows, to change the order the filters appear in. A hidden category (or one with no products) isn't shown to shoppers.</p>
         <form id="catAdd" class="admin-toolbar" style="margin:14px 0;">
-          <input type="text" id="catNew" class="admin-search" maxlength="60" placeholder="New category name, e.g. Skincare" required>
+          <input type="text" id="catNew" class="admin-search" maxlength="60" placeholder="New category name, e.g. Clothing" required>
           <button type="submit" class="btn-small">Add category</button>
         </form>
         ${categories.length ? `<ol class="admin-rank-list" id="catList">${categories.map((c, i) => `

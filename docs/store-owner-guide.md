@@ -1,4 +1,4 @@
-# Fresh Fusion — Store Owner Guide
+# Store Owner Guide
 
 For the person taking over and running the store. It covers daily admin work, the accounts you now own, and Instagram (adding your website link and reading link clicks).
 
@@ -74,7 +74,7 @@ You need a **Professional (Business) account**. It's free and unlocks link insig
 1. **Profile**, then **Edit profile**.
 2. Tap **Links**, then **Add external link**.
 3. Paste: `https://fresh-fusion-cosmetics.vercel.app`  (use your own domain later)
-4. Give it a title like "Shop Fresh Fusion", then save.
+4. Give it a title like "Shop Our Collection", then save.
 
 Tips:
 - Use the full address starting with `https://`.

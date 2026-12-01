@@ -1,63 +1,100 @@
-# Fresh Fusion — beauty store
+# YouSellUp — multi-tenant store platform
 
-> **Prepaid only:** there is no cash on delivery. Checkout is Razorpay-only and PIN codes that only support COD are treated as undeliverable.
+Anyone can sign up, name a store and get their own storefront + admin. Every store
+uses the same theme and the **same database**; rows are told apart by a
+`company_id` column on every table.
+
+> **Prepaid only:** there is no cash on delivery. Checkout is Razorpay-only; when a store has connected Delhivery, PIN codes that only support COD are treated as undeliverable.
+
+## How tenancy works
+| Address | What it is |
+|---|---|
+| `PLATFORM_DOMAIN` (e.g. `yousellup.com`) | Platform page (`/platform.html`): owner sign-up / log-in, "create a store". |
+| `<slug>.PLATFORM_DOMAIN` | One store: its shop, `/login`, `/admin` and `/api/*`. |
+| a store's own domain | Same store, if set in admin → Settings (`companies.custom_domain`). |
+
+- `api/_lib/tenant.js` maps the request hostname to a `companies` row and keeps it for the rest
+  of the request (`companyId()`); there is **no code path that runs a store query without it**.
+  Every query in `api/index.js` and `api/_lib/*` filters on `company_id`.
+- Uniqueness is per company: the same email, SKU, product slug or category slug can exist in
+  several stores. Customers, carts, orders, payments, stock, photos, content and settings are
+  all per store. A login cookie only works on the store it was issued for.
+- **Store owners** (`platform_owners`) sign up on the platform page and create stores. Creating
+  one also creates that store's admin login (same email and password), so the owner logs in at
+  `https://<slug>.PLATFORM_DOMAIN/login` and opens `/admin`.
+- **Credentials are per store** (admin → Settings): Razorpay key id/secret/webhook secret
+  (required to take orders; deliberately no platform-wide fallback), Delhivery token and SMTP login
+  (optional; fall back to the platform's `DELHIVERY_TOKEN` / `SMTP_*`). Secrets are AES-256-GCM
+  encrypted in `settings` (key from `SECRETS_KEY`) and never sent back to the browser.
+- A store's Razorpay webhook URL is its own `https://<its address>/api/razorpay-webhook`.
 
 ## Quick start
-1. Create a Supabase project → **Connect → Transaction pooler**; put the host and user (`postgres.<ref>`) in `.env.local` (the DB password is already there).
-2. `npm install && npm run init-db && npm run seed` (creates tables, then adds 16 sample products; or paste `supabase/seed.sql` into the Supabase SQL editor after init-db).
-3. `npm run local` (needs the Vercel CLI), sign up on the site, then `set -a; . ./.env.local; set +a; node scripts/make-admin.js you@example.com` to unlock `/admin`.
-4. Deploy: import the GitHub repo in Vercel and add the same variables (see `.env.example`).
+1. Create a Supabase project → **Connect → Transaction pooler**; put the host and user
+   (`postgres.<ref>`) and the DB password in `.env.local` (see `.env.example`).
+2. `npm install && set -a; . ./.env.local; set +a; npm run init-db`
+   - On a fresh database this creates everything. On a database from the old single-store
+     version it **adopts all existing rows into one company** (`LEGACY_STORE_SLUG`, default
+     `fresh-fusion`) and keeps that store looking exactly as before. Safe to re-run.
+3. Optional demo data: `npm run seed -- demo` (creates the store `demo` with 16 sample products).
+4. `npm run local` (needs the Vercel CLI), open `http://localhost:3000` (platform page), sign up and
+   create a store, then open `http://<slug>.localhost:3000/admin` (modern browsers resolve `*.localhost`).
+5. Deploy: import the GitHub repo in Vercel, add the variables from `.env.example`, set
+   `PLATFORM_DOMAIN`, and add **both** the domain and the wildcard `*.PLATFORM_DOMAIN` to the Vercel
+   project (wildcards need the domain's DNS on Vercel's nameservers). Each store then works at
+   `https://<slug>.PLATFORM_DOMAIN` with no further setup.
 
+Static HTML/CSS/JS storefront plus one Express API (`api/index.js`) running as a Vercel
+serverless function, backed by Supabase Postgres.
 
-Static HTML/CSS/JS storefront plus one Express API (`api/index.js`) running as
-a Vercel serverless function, backed by Supabase Postgres.
-
-- Pages: `index.html`, `product.html` (served at `/products/<slug>`), `cart.html`,
-  `checkout.html`, `account.html`, `login.html`, `signup.html`,
-  `order-confirmation.html`, `admin.html` (served at `/admin`).
-- API: everything under `/api/*` (see `vercel.json`).
-- Products, prices, stock and photos live in the database and are managed from `/admin`.
+- Pages: `platform.html` (platform), `index.html`, `product.html` (served at `/products/<slug>`),
+  `cart.html`, `checkout.html`, `account.html`, `login.html`, `signup.html`,
+  `order-confirmation.html`, `admin.html` (served at `/admin`). `js/store.js` (loaded first on every
+  page) asks `/api/store` who the page belongs to, sends the platform address to `/platform.html` and puts
+  the store's name wherever a page says "YouSellUp".
+- API: everything under `/api/*` (see `vercel.json`); `/api/platform/*` only on the platform address.
+- Products, prices, stock and photos live in the database and are managed from each store's `/admin`.
 
 ## Environment variables
-Set these in Vercel (Project Settings → Environment Variables) and, for local
-runs, in `.env.local` (git-ignored). Never commit them.
+Set these in Vercel (Project Settings → Environment Variables) and, for local runs, in
+`.env.local` (git-ignored). Never commit them.
 
 | Variable | Purpose |
 |---|---|
-| `SUPABASE_DB_HOST`, `SUPABASE_DB_USER`, `SUPABASE_DB_PASSWORD` | Supabase connection (Connect → Transaction pooler). The password is used as-is, so special characters are fine. Optional: `SUPABASE_DB_PORT` (6543), `SUPABASE_DB_NAME` (postgres). |
+| `SUPABASE_DB_HOST`, `SUPABASE_DB_USER`, `SUPABASE_DB_PASSWORD` | Supabase connection (Connect → Transaction pooler). The password is used as-is, so special characters are fine. Optional: `SUPABASE_DB_PORT` (6543), `SUPABASE_DB_NAME` (postgres). A `localhost` host connects without TLS (local Postgres). |
 | `SUPABASE_DB_URL` | Alternative to the three above: a full connection string (password must be URL-encoded). |
 | `SESSION_SECRET` | Long random string that signs session cookies. Required on Vercel. |
-| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | Payments. |
-| `RAZORPAY_WEBHOOK_SECRET` | Confirms payments even if the buyer closes the tab. Set up in Razorpay → Settings → Webhooks, events `payment.captured` and `order.paid`, URL `https://<your-site>/api/razorpay-webhook`. |
-| `DELHIVERY_TOKEN` | PIN-code serviceability and state check. |
-| `RESEND_API_KEY`, `EMAIL_FROM` | Order confirmation emails. `EMAIL_FROM` must be on a domain verified in Resend, or only your own address receives mail. |
+| `SECRETS_KEY` | Encrypts stores' saved API keys. Defaults to `SESSION_SECRET`; if it changes, saved keys must be re-entered. |
+| `PLATFORM_DOMAIN` | The platform's domain (see "How tenancy works"). `localhost` for local development. |
+| `DEFAULT_STORE_SLUG` | Optional: serve this store for any other host (handy for a single-store deployment or preview URLs). |
+| `DELHIVERY_TOKEN`, `SMTP_USER`, `SMTP_PASS`, `EMAIL_FROM`, `SMTP_HOST`, `SMTP_PORT` | Optional platform-wide fallbacks for stores that haven't set their own. |
+
+Razorpay keys are **not** environment variables any more; every store enters its own in admin → Settings.
 
 ## Database setup
 ```
-export SUPABASE_DB_HOST='aws-0-<region>.pooler.supabase.com'
-export SUPABASE_DB_USER='postgres.<project-ref>'
-export SUPABASE_DB_PASSWORD='<password>'
+set -a; . ./.env.local; set +a
 npm install
 npm run init-db
 ```
-`init-db` is safe to re-run; it creates or updates every table and turns on
-row-level security so Supabase's public API can't read them. **Run it after
-pulling changes** — new features add columns (e.g. order fulfilment).
+`init-db` is safe to re-run; it creates or updates every table, adds `company_id` everywhere,
+swaps global uniqueness for per-company uniqueness, and turns on row-level security so Supabase's
+public API can't read any table. **Run it after pulling changes.**
 
 The connection verifies Supabase's certificate against the root CA in
-`api/_lib/supabase-ca.js` (valid until April 2031; replace it with Supabase's
-new root CA before then).
+`api/_lib/supabase-ca.js` (valid until April 2031; replace it with Supabase's new root CA before then).
 
-## Running locally
-Needs the Vercel CLI (`npm i -g vercel`) and a `.env.local` with the variables above:
+## Admin scripts
 ```
-sh scripts/dev-local.sh
+node scripts/make-admin.js <store-slug> you@example.com [--remove]     # grant / revoke /admin on a store
+node scripts/create-admin.js <store-slug> admin@example.com [--reset]  # new admin with a random password
+node scripts/reconcile-payments.js                                     # settle paid-but-unconfirmed orders in every store
 ```
 
 ## Admin portal (/admin)
-Log in with an account that has admin rights. Grant them with
-`set -a; . ./.env.local; set +a; node scripts/make-admin.js you@example.com`
-(add `--remove` to take them away).
+Each store has its own admin at `https://<store address>/admin`. The store owner's login (the email and password used to sign up on the platform) is an admin automatically. Grant others access with
+`node scripts/make-admin.js <store-slug> you@example.com` (add `--remove` to take it away).
+
+- **Settings:** store name, own domain, and the store's Razorpay / Delhivery / SMTP credentials.
 
 - **Orders:** paid orders with items, customer, phone, address and payment ID.
   Enter courier / tracking / note and click *Mark as fulfilled* (saved on the

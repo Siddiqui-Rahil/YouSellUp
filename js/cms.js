@@ -19,5 +19,9 @@
   if (handle) {
     document.querySelectorAll('[data-cms-instagram]').forEach((el) => { el.href = 'https://instagram.com/' + handle; });
     document.querySelectorAll('[data-cms-handle]').forEach((el) => { el.textContent = '@' + handle; });
+  } else {
+    // No Instagram set for this store: don't show someone else's placeholder.
+    document.querySelectorAll('[data-cms-instagram]').forEach((el) => { el.style.display = 'none'; });
   }
+  if (!t.contact_email) document.querySelectorAll('[data-cms-mailto]').forEach((el) => { el.style.display = 'none'; });
 })();

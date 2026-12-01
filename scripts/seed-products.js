@@ -1,8 +1,12 @@
-// Adds a starter catalog (placeholder art, stock and categories). Safe to re-run.
-//   set -a; . ./.env.local; set +a; npm run seed
+// Adds a demo catalog (placeholder art, stock and categories) to ONE store. Safe to re-run.
+// The store is created if it doesn't exist yet.
+//   set -a; . ./.env.local; set +a; npm run seed -- <store-slug>      (default: demo)
 const fs = require('fs');
 const path = require('path');
 const { sql } = require('../api/_lib/db');
+const { validateSlug } = require('../api/_lib/tenant');
+
+const slugArg = (process.argv[2] || 'demo').toLowerCase();
 
 const CATS = ['Skincare', 'Makeup', 'Fragrance', 'Hair Care'];
 const ITEMS = [
@@ -26,12 +30,21 @@ const ITEMS = [
 const slugify = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
 async function main() {
+  const bad = validateSlug(slugArg);
+  if (bad) throw new Error(bad);
+  let company = (await sql`SELECT id FROM companies WHERE slug = ${slugArg}`).rows[0];
+  if (!company) {
+    const name = slugArg.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+    company = (await sql`INSERT INTO companies (slug, name) VALUES (${slugArg}, ${name}) RETURNING id`).rows[0];
+    console.log(`Created store "${slugArg}".`);
+  }
+  const cid = company.id;
   const dir = path.join(__dirname, '..', 'media', 'products');
   fs.mkdirSync(dir, { recursive: true });
   const catId = {};
   for (let i = 0; i < CATS.length; i++) {
-    const r = await sql`INSERT INTO categories (name, slug, sort_order) VALUES (${CATS[i]}, ${slugify(CATS[i])}, ${i + 1})
-      ON CONFLICT (slug) DO UPDATE SET name = EXCLUDED.name RETURNING id`;
+    const r = await sql`INSERT INTO categories (company_id, name, slug, sort_order) VALUES (${cid}, ${CATS[i]}, ${slugify(CATS[i])}, ${i + 1})
+      ON CONFLICT (company_id, slug) DO UPDATE SET name = EXCLUDED.name RETURNING id`;
     catId[CATS[i]] = r.rows[0].id;
   }
   let n = 0;
@@ -41,18 +54,18 @@ async function main() {
     const sku = 'FF-' + String(n).padStart(3, '0');
     fs.writeFileSync(path.join(dir, slug + '.svg'),
       `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400"><rect width="400" height="400" fill="${bg}"/><rect x="170" y="90" width="60" height="44" rx="8" fill="#2b2438"/><rect x="135" y="134" width="130" height="190" rx="28" fill="#fff" opacity=".92"/><text x="200" y="232" font-family="Georgia,serif" font-size="16" fill="#7d5fbf" text-anchor="middle">Fresh Fusion</text></svg>`);
-    const p = await sql`INSERT INTO products (sku, slug, product_name, category, price, description, active, sort_order)
-      VALUES (${sku}, ${slug}, ${name}, ${cat}, ${price}, ${desc}, true, ${n})
-      ON CONFLICT (slug) DO UPDATE SET product_name = EXCLUDED.product_name, price = EXCLUDED.price RETURNING id`;
+    const p = await sql`INSERT INTO products (company_id, sku, slug, product_name, category, price, description, active, sort_order)
+      VALUES (${cid}, ${sku}, ${slug}, ${name}, ${cat}, ${price}, ${desc}, true, ${n})
+      ON CONFLICT (company_id, slug) DO UPDATE SET product_name = EXCLUDED.product_name, price = EXCLUDED.price RETURNING id`;
     const id = p.rows[0].id;
-    await sql`INSERT INTO inventory (product_id, product_name, product_slug, quantity) VALUES (${sku}, ${name}, ${slug}, ${qty})
-      ON CONFLICT (product_id) DO NOTHING`;
-    if (!(await sql`SELECT 1 FROM product_images WHERE product_id = ${id}`).rows[0]) {
-      await sql`INSERT INTO product_images (product_id, url, position) VALUES (${id}, ${'/media/products/' + slug + '.svg'}, 0)`;
+    await sql`INSERT INTO inventory (company_id, product_id, product_name, product_slug, quantity) VALUES (${cid}, ${sku}, ${name}, ${slug}, ${qty})
+      ON CONFLICT (company_id, product_id) DO NOTHING`;
+    if (!(await sql`SELECT 1 FROM product_images WHERE company_id = ${cid} AND product_id = ${id}`).rows[0]) {
+      await sql`INSERT INTO product_images (company_id, product_id, url, position) VALUES (${cid}, ${id}, ${'/media/products/' + slug + '.svg'}, 0)`;
     }
-    await sql`INSERT INTO product_categories (product_id, category_id) VALUES (${id}, ${catId[cat]}) ON CONFLICT DO NOTHING`;
+    await sql`INSERT INTO product_categories (company_id, product_id, category_id) VALUES (${cid}, ${id}, ${catId[cat]}) ON CONFLICT DO NOTHING`;
   }
-  console.log(`Seeded ${ITEMS.length} products in ${CATS.length} categories.`);
+  console.log(`Seeded ${ITEMS.length} products in ${CATS.length} categories into store "${slugArg}".`);
   process.exit(0);
 }
 main().catch((e) => { console.error(e); process.exit(1); });

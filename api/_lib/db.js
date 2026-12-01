@@ -35,10 +35,12 @@ function getPool() {
     } else {
       throw new Error('Set SUPABASE_DB_URL, or SUPABASE_DB_HOST/USER/PASSWORD. See README → Supabase setup.');
     }
+    // A Postgres on this machine (local development / tests) has no TLS.
+    const local = /^(localhost|127\.0\.0\.1|::1)$/.test(config.host || '');
     pool = new Pool({
       ...config,
       // Verify the server's certificate against Supabase's CA (not just encrypt).
-      ssl: { ca: SUPABASE_CA, rejectUnauthorized: true },
+      ssl: local ? false : { ca: SUPABASE_CA, rejectUnauthorized: true },
       max: 1 // one connection per serverless instance; the pooler fans out
     });
   }

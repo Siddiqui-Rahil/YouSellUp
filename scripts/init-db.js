@@ -1,10 +1,12 @@
-// One-time setup script: creates the users/sessions/orders/inventory tables
-// in your Supabase Postgres database.
+// Sets up (or upgrades) the database for the multi-tenant platform: every store
+// shares these tables, told apart by a company_id column.
 //
 // Usage:
-//   SUPABASE_DB_URL="postgresql://postgres.xxx:PASSWORD@aws-0-REGION.pooler.supabase.com:6543/postgres" npm run init-db
+//   set -a; . ./.env.local; set +a; npm run init-db
 //
-// Safe to run more than once — every statement is IF NOT EXISTS.
+// Safe to run more than once. On a database that already holds a single-store
+// install it adopts all existing rows into one company (LEGACY_STORE_SLUG /
+// LEGACY_STORE_NAME, default "fresh-fusion" / "Fresh Fusion") instead of losing them.
 const { sql } = require('../api/_lib/db');
 
 // One-time: turn the free-text "category" typed on each product (e.g.
@@ -43,7 +45,124 @@ async function seedCategories() {
   console.log(`Seeded ${ordered.length} categories from the existing product categories.`);
 }
 
+const TENANT_TABLES = ['users', 'products', 'orders', 'payments', 'inventory', 'categories', 'product_categories',
+  'product_images', 'price_log', 'inventory_log', 'notify_requests', 'site_content', 'settings', 'auth_attempts'];
+
+// The homepage wording the single-store site had built into its HTML. The pages
+// are neutral now, so an adopted store gets these as saved content and looks
+// exactly as before (only for keys the owner hadn't already edited).
+const LEGACY_CONTENT = {
+  hero_title: 'Glow, naturally',
+  hero_subtitle: 'Clean, cruelty-free skincare and cosmetics.',
+  hero_button: 'Shop the Collection',
+  story_title: 'Our Story',
+  story_text: 'Fresh Fusion started with a simple idea: beauty should be gentle on skin and kind to the planet. Every formula is plant-based, cruelty-free and made in small batches, so it feels as good as it looks.',
+  story_button: 'Discover More',
+  shop_title: 'Shop Our Collection',
+  shop_subtitle: 'Our best-loved skincare, makeup and fragrance, made with clean, skin-loving ingredients.',
+  contact_title: 'Get in Touch',
+  contact_text: "Have a question about an order, a shade or an ingredient? Reach out — we'd love to hear from you.",
+  contact_email: 'hello@freshfusion.store',
+  contact_instagram: 'freshfusion',
+  footer_text: '© 2026 Fresh Fusion. All rights reserved.'
+};
+
+const exists = async (q) => !!(await sql([q])).rows[0];
+
+// Adds company_id to every table, adopts pre-existing rows into one company,
+// and swaps the old "unique across the whole database" rules (one email, one
+// slug, one SKU …) for "unique within a company".
+async function tenancy() {
+  await sql`
+    CREATE TABLE IF NOT EXISTS platform_owners (
+      id SERIAL PRIMARY KEY,
+      name TEXT NOT NULL,
+      email TEXT UNIQUE NOT NULL,
+      password_hash TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+  `;
+  await sql`
+    CREATE TABLE IF NOT EXISTS companies (
+      id SERIAL PRIMARY KEY,
+      slug TEXT UNIQUE NOT NULL,
+      name TEXT NOT NULL,
+      custom_domain TEXT UNIQUE,
+      owner_id INTEGER REFERENCES platform_owners(id),
+      status TEXT NOT NULL DEFAULT 'active',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+  `;
+  await sql`CREATE INDEX IF NOT EXISTS companies_owner_idx ON companies (owner_id)`;
+
+  for (const t of TENANT_TABLES) await sql([`ALTER TABLE ${t} ADD COLUMN IF NOT EXISTS company_id INTEGER`]);
+
+  // Rows from before multi-tenancy belong to one company.
+  let orphans = 0;
+  for (const t of TENANT_TABLES) orphans += (await sql([`SELECT count(*)::int AS n FROM ${t} WHERE company_id IS NULL`])).rows[0].n;
+  if (orphans > 0) {
+    const slug = process.env.LEGACY_STORE_SLUG || 'fresh-fusion';
+    const name = process.env.LEGACY_STORE_NAME || 'Fresh Fusion';
+    let company = (await sql`SELECT id FROM companies WHERE slug = ${slug}`).rows[0];
+    if (!company) {
+      // The old store's admin becomes its platform owner (same login).
+      const admin = (await sql`SELECT name, email, password_hash FROM users WHERE is_admin AND company_id IS NULL ORDER BY id LIMIT 1`).rows[0];
+      let ownerId = null;
+      if (admin) {
+        ownerId = (await sql`INSERT INTO platform_owners (name, email, password_hash) VALUES (${admin.name}, ${admin.email}, ${admin.password_hash})
+                             ON CONFLICT (email) DO UPDATE SET email = EXCLUDED.email RETURNING id`).rows[0].id;
+      }
+      company = (await sql`INSERT INTO companies (slug, name, owner_id) VALUES (${slug}, ${name}, ${ownerId}) RETURNING id`).rows[0];
+    }
+    for (const t of TENANT_TABLES) await sql([`UPDATE ${t} SET company_id = ${Number(company.id)} WHERE company_id IS NULL`]);
+    for (const [key, value] of Object.entries(LEGACY_CONTENT)) {
+      // (NOT EXISTS rather than ON CONFLICT: the primary key is only swapped to (company_id, key) further down)
+      await sql`INSERT INTO site_content (company_id, key, value) SELECT ${company.id}::int, ${key}::text, ${value}::text
+                WHERE NOT EXISTS (SELECT 1 FROM site_content WHERE company_id = ${company.id}::int AND key = ${key}::text)`;
+    }
+    console.log(`Adopted ${orphans} existing row(s) into the store "${slug}" (company ${company.id}).`);
+  }
+
+  for (const t of TENANT_TABLES) {
+    await sql([`ALTER TABLE ${t} ALTER COLUMN company_id SET NOT NULL`]);
+    if (!(await exists(`SELECT 1 FROM pg_constraint WHERE conname = '${t}_company_fk'`))) {
+      await sql([`ALTER TABLE ${t} ADD CONSTRAINT ${t}_company_fk FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE`]);
+    }
+    await sql([`CREATE INDEX IF NOT EXISTS ${t}_company_idx ON ${t} (company_id)`]);
+  }
+
+  // Uniqueness is per company now.
+  await sql`ALTER TABLE users DROP CONSTRAINT IF EXISTS users_email_key`;
+  await sql`CREATE UNIQUE INDEX IF NOT EXISTS users_company_email_key ON users (company_id, email)`;
+  await sql`ALTER TABLE products DROP CONSTRAINT IF EXISTS products_sku_key`;
+  await sql`ALTER TABLE products DROP CONSTRAINT IF EXISTS products_slug_key`;
+  await sql`CREATE UNIQUE INDEX IF NOT EXISTS products_company_sku_key ON products (company_id, sku)`;
+  await sql`CREATE UNIQUE INDEX IF NOT EXISTS products_company_slug_key ON products (company_id, slug)`;
+  await sql`ALTER TABLE categories DROP CONSTRAINT IF EXISTS categories_slug_key`;
+  await sql`CREATE UNIQUE INDEX IF NOT EXISTS categories_company_slug_key ON categories (company_id, slug)`;
+  await sql`ALTER TABLE notify_requests DROP CONSTRAINT IF EXISTS notify_requests_email_product_sku_key`;
+  await sql`CREATE UNIQUE INDEX IF NOT EXISTS notify_requests_company_key ON notify_requests (company_id, email, product_sku)`;
+  await sql`CREATE UNIQUE INDEX IF NOT EXISTS companies_custom_domain_lower_key ON companies (lower(custom_domain)) WHERE custom_domain IS NOT NULL`;
+  for (const [table, key] of [['inventory', 'product_id'], ['site_content', 'key'], ['settings', 'key']]) {
+    const def = (await sql([`SELECT pg_get_constraintdef(oid) AS d FROM pg_constraint WHERE conname = '${table}_pkey'`])).rows[0];
+    if (def && !def.d.includes('company_id')) {
+      await sql([`ALTER TABLE ${table} DROP CONSTRAINT ${table}_pkey`]);
+      await sql([`ALTER TABLE ${table} ADD PRIMARY KEY (company_id, ${key})`]);
+    }
+  }
+
+  // Indexes for the per-store lookups every page makes.
+  await sql`CREATE INDEX IF NOT EXISTS products_company_active_idx ON products (company_id, active, sort_order)`;
+  await sql`CREATE INDEX IF NOT EXISTS orders_company_status_idx ON orders (company_id, status, created_at)`;
+  await sql`CREATE INDEX IF NOT EXISTS product_images_company_product_idx ON product_images (company_id, product_id, position)`;
+  await sql`CREATE INDEX IF NOT EXISTS auth_attempts_company_email_idx ON auth_attempts (company_id, email, created_at)`;
+}
+
 async function main() {
+  // Only the very first run on a pre-multi-tenant database may seed categories
+  // from the old free-text column (it can't know which store to use afterwards).
+  const legacy = !(await exists(`SELECT 1 FROM information_schema.columns WHERE table_name = 'products' AND column_name = 'company_id'`))
+    && (await exists(`SELECT 1 FROM information_schema.tables WHERE table_name = 'categories'`));
   // The catalog. Everything the storefront shows about a product lives here.
   await sql`
     CREATE TABLE IF NOT EXISTS products (
@@ -244,7 +363,8 @@ async function main() {
     );
   `;
   await sql`CREATE INDEX IF NOT EXISTS product_categories_category_idx ON product_categories (category_id)`;
-  await seedCategories();
+  if (legacy) await seedCategories();
+  await tenancy();
 
   // Every price change made from the admin portal (old -> new, who, when).
   await sql`
@@ -335,7 +455,7 @@ async function main() {
   await sql([`ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM anon, authenticated`]);
   await sql([`ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON SEQUENCES FROM anon, authenticated`]);
 
-  console.log('Tables ready: users, sessions, orders, payments, inventory.');
+  console.log('Database ready (multi-tenant: every table is scoped by company_id).');
   process.exit(0);
 }
 

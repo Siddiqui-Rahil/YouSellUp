@@ -1,6 +1,7 @@
 // Delivery serviceability by PIN code, via Delhivery's pin-codes API.
-// Env: DELHIVERY_TOKEN (Delhivery API token). If unset, checks are skipped.
+// Token: the store's own (admin → Settings), else the platform's DELHIVERY_TOKEN env. If neither, checks are skipped.
 const { request } = require('./http');
+const { getConfig } = require('./tenant');
 
 const TTL_MS = 10 * 60 * 1000;
 const cache = new Map(); // pin -> { at, result } (per serverless instance)
@@ -8,11 +9,15 @@ const cache = new Map(); // pin -> { at, result } (per serverless instance)
 // → { serviceable, prepaid, cod, district, stateCode }, or null when the
 // check couldn't be done (no token, timeout, Delhivery error). Callers decide
 // what to do on null; this never throws.
+async function hasToken() {
+  return !!((await getConfig()).delhivery_token || process.env.DELHIVERY_TOKEN);
+}
+
 async function checkPincode(pin) {
-  const token = process.env.DELHIVERY_TOKEN;
+  const token = (await getConfig()).delhivery_token || process.env.DELHIVERY_TOKEN;
   if (!token) return null;
 
-  const hit = cache.get(pin);
+  const hit = cache.get(pin); // the answer is about the PIN code, the same for every store
   if (hit && Date.now() - hit.at < TTL_MS) return hit.result;
 
   try {
@@ -52,4 +57,4 @@ async function checkPincode(pin) {
   }
 }
 
-module.exports = { checkPincode };
+module.exports = { checkPincode, hasToken };
