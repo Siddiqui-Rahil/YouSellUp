@@ -2,7 +2,7 @@
 
 For the person taking over and running the store. It covers daily admin work, the accounts you now own, and Instagram (adding your website link and reading link clicks).
 
-**Store:** https://fresh-fusion-cosmetics.vercel.app  **Admin:** https://fresh-fusion-cosmetics.vercel.app/admin
+**Store:** https://YOUR-STORE-ADDRESS  **Admin:** https://YOUR-STORE-ADDRESS/admin
 
 ---
 
@@ -23,7 +23,7 @@ For the person taking over and running the store. It covers daily admin work, th
 - **Products & photos:** add or edit a product (name, description, price, category, photos). You can upload several photos and reorder them.
 - **Prices:** change prices quickly. Every change is logged under **Activity**.
 - **Inventory:** set how many units you have. When stock reaches 0 the product shows as sold out. Stock is held for 5 minutes while a customer pays.
-- **Categories:** the filters shown on the shop page (for example Skincare, Makeup). A hidden category, or one with no products, is not shown.
+- **Categories:** the filters shown on the shop page (for example Clothing, Home). A hidden category, or one with no products, is not shown.
 - **Shop order:** drag products to choose the order they appear in.
 - **Activity:** history of stock and price changes.
 
@@ -68,19 +68,19 @@ You need a **Professional (Business) account**. It's free and unlocks link insig
 ## A. Switch to a Business account (once)
 1. **Profile**, then **☰ menu**, then **Settings and privacy**.
 2. **Account type and tools**, then **Switch to professional account**.
-3. Choose **Business**, pick a category such as *Beauty, Cosmetic & Personal Care*, and finish.
+3. Choose **Business**, pick a category such as the category that fits your products, and finish.
 
 ## B. Add your website URL
 1. **Profile**, then **Edit profile**.
 2. Tap **Links**, then **Add external link**.
-3. Paste: `https://fresh-fusion-cosmetics.vercel.app`  (use your own domain later)
+3. Paste: `https://YOUR-STORE-ADDRESS`  (use your own domain later)
 4. Give it a title like "Shop Our Collection", then save.
 
 Tips:
 - Use the full address starting with `https://`.
 - Say "Link in bio" in your captions, since links in captions aren't clickable.
 - **Stories:** tap the sticker icon, choose **Link**, paste a product address, and add a label.
-- **Product page links** look like `https://fresh-fusion-cosmetics.vercel.app/products/<product-name>`. Open the product on the site and copy the address from the browser.
+- **Product page links** look like `https://YOUR-STORE-ADDRESS/products/<product-name>`. Open the product on the site and copy the address from the browser.
 
 ## C. See link clicks (Instagram dashboard)
 1. **Profile**, then **Professional dashboard**.
@@ -96,7 +96,7 @@ How to read it:
 
 ## D. Know which orders came from Instagram (optional)
 Use this tagged link in your bio:
-`https://fresh-fusion-cosmetics.vercel.app/?utm_source=instagram&utm_medium=bio`
+`https://YOUR-STORE-ADDRESS/?utm_source=instagram&utm_medium=bio`
 
 The store does not currently record where visitors came from, so the tag has no effect yet. Ask your developer to add visitor analytics if you want that.
 

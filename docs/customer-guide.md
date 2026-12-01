@@ -2,7 +2,7 @@
 
 Everything you need to shop with us, from picking a product to receiving your parcel.
 
-**Store:** https://fresh-fusion-cosmetics.vercel.app
+**Store:** https://YOUR-STORE-ADDRESS
 
 ---
 

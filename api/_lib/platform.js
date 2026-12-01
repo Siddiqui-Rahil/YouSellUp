@@ -116,7 +116,7 @@ module.exports = function registerPlatform(app, { ah, authLimiter, lightLimiter,
     res.json({ available: !taken, reason: taken ? 'That store address is already taken.' : null });
   }));
 
-  app.post('/api/platform/stores', requireOwner, requireCsrf, ah(async (req, res) => {
+  app.post('/api/platform/stores', authLimiter, requireOwner, requireCsrf, ah(async (req, res) => {
     const body = req.body || {};
     const name = typeof body.name === 'string' ? body.name.trim() : '';
     if (name.length < 2 || name.length > 60) return res.status(400).json({ error: 'Please enter a store name (2–60 characters).' });

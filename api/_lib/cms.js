@@ -3,6 +3,9 @@
 // already says, so an unedited site looks exactly as designed; the database
 // only stores what the admin has changed.
 const FIELDS = [
+  { key: 'logo_image', group: 'Branding', label: 'Logo (shown in the header instead of the store name)', type: 'image' },
+  { key: 'brand_color', group: 'Branding', label: 'Accent colour (hex, e.g. #7d5fbf)', type: 'text', max: 7 },
+
   { key: 'hero_image_1', group: 'Hero banner', label: 'Slide 1 image', type: 'image' },
   { key: 'hero_image_2', group: 'Hero banner', label: 'Slide 2 image', type: 'image' },
   { key: 'hero_image_3', group: 'Hero banner', label: 'Slide 3 image', type: 'image' },

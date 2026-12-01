@@ -201,7 +201,7 @@
           description: 'Your order' + (window.ffStoreName ? ' from ' + window.ffStoreName : ''),
           order_id: data.order_id,
           prefill: data.prefill,
-          theme: { color: '#7d5fbf' },
+          theme: { color: window.ffBrandColor || '#7d5fbf' },
           timeout: 300, // seconds: the payment window closes after 5 minutes
           handler: async (response) => {
             // 3. Razorpay's signature is checked on the server before the order counts as paid.

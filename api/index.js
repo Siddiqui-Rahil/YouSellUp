@@ -21,7 +21,7 @@ const PgSessionStore = require('./_lib/pgSessionStore');
 const { getProduct, getProducts, getProductBySlug, listCatalog, listAll } = require('./_lib/catalog');
 const { sendOrderConfirmation, sendShippedEmail } = require('./_lib/email');
 const { checkPincode, hasToken } = require('./_lib/delhivery');
-const { runWith, companyId, currentCompany, resolveHost, getConfig, saveConfig, forgetCompany, platformDomain, CONFIG_FIELDS } = require('./_lib/tenant');
+const { runWith, companyId, currentCompany, resolveHost, getConfig, saveConfig, forgetCompany, platformDomain, pathMode, STORE_COOKIE, findCompanyBySlug, validateSlug, CONFIG_FIELDS } = require('./_lib/tenant');
 const registerPlatform = require('./_lib/platform');
 const { FIELDS: CMS_FIELDS, BY_KEY: CMS_BY_KEY } = require('./_lib/cms');
 const { shippingForStateCode, getShippingCharges, saveShippingCharges, MAX_CHARGE } = require('./_lib/shipping');
@@ -91,6 +91,20 @@ app.use(helmet({
   }
 }));
 
+// Path mode: /s/<slug>[/page] picks a store (remembered in a cookie) and carries on to the page.
+app.get(/^\/s\/([a-z0-9-]{3,40})(\/[^?]*)?$/, ah(async (req, res) => {
+  if (!pathMode()) return res.status(404).end();
+  const slug = req.params[0];
+  const company = validateSlug(slug) ? null : await findCompanyBySlug(slug);
+  if (!company || company.status !== 'active') {
+    return res.status(404).type('html').send('<!doctype html><title>Store not found</title><p style="font-family:sans-serif;text-align:center;margin-top:30vh">Store not found.</p>');
+  }
+  res.cookie(STORE_COOKIE, slug, { httpOnly: true, sameSite: 'lax', secure: IS_PROD, path: '/', maxAge: 30 * 24 * 60 * 60 * 1000 });
+  const rest = (req.params[1] || '/').replace(/^\/+/, '/'); // never "//host" (open redirect)
+  const qs = req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '';
+  res.redirect(302, rest + qs);
+}));
+
 // rawBody is kept so the Razorpay webhook signature can be checked against the exact bytes sent.
 const keepRawBody = (req, res, buf) => { req.rawBody = buf; };
 const smallJson = express.json({ limit: '100kb', verify: keepRawBody });
@@ -135,15 +149,30 @@ app.use(ah(async (req, res, next) => {
   if (s.companyId !== company.id && (s.userId || s.ownerId || s.cart || s.guestOrderIds || s.pendingOrderId)) {
     for (const k of ['userId', 'ownerId', 'cart', 'guestOrderIds', 'pendingOrderId', 'csrfToken']) delete s[k];
   }
+  req.preview = !!found.preview;
   return runWith(company, next);
 }));
 
-app.get('/api/store', (req, res) => {
+// (Image URLs carry &s=<store> only so browsers never share a cached image between two stores on one host.)
+const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+app.get('/api/store', ah(async (req, res) => {
   res.set('Cache-Control', 'no-store');
   if (req.platformHost) return res.json({ platform: true });
   const c = currentCompany();
-  res.json({ platform: false, store: { name: c.name, slug: c.slug } });
-});
+  // Branding every page needs straight away: the accent colour and the logo.
+  const { rows } = await query(
+    "SELECT key, value, (image_data IS NOT NULL) AS has_image, version FROM site_content WHERE company_id = $1 AND key IN ('brand_color', 'logo_image')", [c.id]);
+  const color = (rows.find((r) => r.key === 'brand_color') || {}).value;
+  const logo = rows.find((r) => r.key === 'logo_image' && r.has_image);
+  res.json({
+    platform: false, preview: !!req.preview,
+    store: {
+      name: c.name, slug: c.slug,
+      color: color && COLOR_RE.test(color) ? color : null,
+      logo: logo ? `/api/site-image/logo_image?v=${logo.version}&s=${c.slug}` : null
+    }
+  });
+}));
 
 // ---------- CSRF (synchronizer token pattern) ----------
 function ensureCsrfToken(req) {
@@ -165,7 +194,7 @@ function requireCsrf(req, res, next) {
 // ---------- Rate limiting on auth endpoints ----------
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  limit: 10,
+  limit: Number(process.env.AUTH_RATE_LIMIT) || 10, // (raised only by the test suite)
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many attempts. Please try again in a few minutes.' }
@@ -1248,6 +1277,12 @@ const intField = (v, min, max) => {
   return Number.isInteger(n) && n >= min && n <= max ? n : undefined;
 };
 
+// Photos are stored in the database, so one store can't be allowed unlimited products.
+const MAX_PRODUCTS = Number(process.env.MAX_PRODUCTS_PER_STORE) || 500;
+async function productCapReached() {
+  return (await query('SELECT count(*)::int AS n FROM products WHERE company_id = $1', [companyId()])).rows[0].n >= MAX_PRODUCTS;
+}
+
 function slugify(name) {
   return name.toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '')
     .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60).replace(/-+$/, '') || 'product';
@@ -1619,6 +1654,7 @@ app.post('/api/admin/products', requireAdmin, requireCsrf, ah(async (req, res) =
   const catIds = categoryIdsField(body.category_ids);
   if (catIds && catIds.error) return bad(res, catIds.error);
 
+  if (await productCapReached()) return bad(res, `A store can have up to ${MAX_PRODUCTS} products.`);
   const slug = await uniqueSlug(f.product_name);
   let created;
   try {
@@ -1671,6 +1707,7 @@ app.post('/api/admin/products/:id/variant', requireAdmin, requireCsrf, ah(async 
   const quantity = body.quantity === undefined || body.quantity === '' ? 0 : intField(body.quantity, 0, 1000000);
   if (quantity === undefined) return bad(res, 'Starting stock must be a whole number, 0 or more.');
 
+  if (await productCapReached()) return bad(res, `A store can have up to ${MAX_PRODUCTS} products.`);
   const slug = await uniqueSlug(name);
   let created;
   try {
@@ -1898,6 +1935,26 @@ app.put('/api/admin/shipping', requireAdmin, requireCsrf, ah(async (req, res) =>
   res.json(out);
 }));
 
+// ---- "Get your store live" checklist (admin → Get started) ----
+app.get('/api/admin/setup', requireAdmin, ah(async (req, res) => {
+  const cid = companyId();
+  const [prod, shipping, brand, stock] = await Promise.all([
+    query('SELECT count(*)::int AS n FROM products WHERE company_id = $1', [cid]),
+    query("SELECT 1 FROM settings WHERE company_id = $1 AND key IN ('ship_default', 'ship_reduced') LIMIT 1", [cid]),
+    query("SELECT 1 FROM site_content WHERE company_id = $1 AND ((key = 'brand_color' AND value IS NOT NULL) OR (key = 'logo_image' AND image_data IS NOT NULL)) LIMIT 1", [cid]),
+    query('SELECT 1 FROM inventory WHERE company_id = $1 AND quantity > 0 LIMIT 1', [cid])
+  ]);
+  const cfg = await getConfig();
+  const steps = [
+    { key: 'product', tab: 'products', done: prod.rows[0].n > 0, title: 'Add your first product', text: 'Give it a name, price and photos under Products & photos.' },
+    { key: 'stock', tab: 'inventory', done: stock.rows.length > 0, title: 'Put stock on the shelf', text: 'Products with no stock show as sold out. Set the quantity under Inventory.' },
+    { key: 'delivery', tab: 'delivery', done: shipping.rows.length > 0, title: 'Set your delivery charges', text: 'Choose what customers pay for delivery (0 for free delivery).' },
+    { key: 'payments', tab: 'settings', done: !!(cfg.razorpay_key_id && cfg.razorpay_key_secret), title: 'Connect your payment account', text: 'Add your Razorpay keys under Settings so customers can pay you. Until then your store can\'t take orders.' },
+    { key: 'brand', tab: 'site', done: brand.rows.length > 0, title: 'Make it yours', text: 'Upload a logo and pick an accent colour, then edit your homepage text under Site content.' }
+  ];
+  res.json({ steps, complete: steps.every((s) => s.done), done: steps.filter((s) => s.done).length });
+}));
+
 // ---- Store settings: name, custom domain and this store's own credentials ----
 // Secret values (Razorpay secret, SMTP password …) are never sent back to the
 // browser — only whether they are set. A blank field on save means "keep as is";
@@ -1963,7 +2020,7 @@ app.put('/api/admin/settings', requireAdmin, requireCsrf, ah(async (req, res) =>
 function siteContentView(rows) {
   const texts = {}, images = {};
   for (const r of rows) {
-    if (r.has_image) images[r.key] = `/api/site-image/${r.key}?v=${r.version}`;
+    if (r.has_image) images[r.key] = `/api/site-image/${r.key}?v=${r.version}&s=${currentCompany().slug}`;
     else if (r.value != null && r.value !== '') texts[r.key] = r.value;
   }
   return { texts, images };
@@ -1996,6 +2053,7 @@ app.put('/api/admin/site-content', requireAdmin, requireCsrf, ah(async (req, res
     if (!f || f.type === 'image' || typeof raw !== 'string') return bad(res, `Unknown field: ${key}`);
     const v = raw.trim();
     if (v.length > f.max) return bad(res, `"${f.label}" is too long (max ${f.max} characters).`);
+    if (key === 'brand_color' && v !== '' && !COLOR_RE.test(v)) return bad(res, 'The accent colour must be a hex colour like #7d5fbf.');
     if (v === '') await query('UPDATE site_content SET value = NULL, updated_at = now() WHERE company_id = $2 AND key = $1', [key, companyId()]);
     else await query(`INSERT INTO site_content (company_id, key, value) VALUES ($3, $1, $2)
       ON CONFLICT (company_id, key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`, [key, v, companyId()]);
@@ -2015,7 +2073,7 @@ app.post('/api/admin/site-image/:key', requireAdmin, requireCsrf, ah(async (req,
   const { rows } = await query(`INSERT INTO site_content (company_id, key, image_data, content_type) VALUES ($4, $1, $2, $3)
     ON CONFLICT (company_id, key) DO UPDATE SET image_data = EXCLUDED.image_data, content_type = EXCLUDED.content_type,
       version = site_content.version + 1, updated_at = now() RETURNING version`, [f.key, buf, type, companyId()]);
-  res.json({ url: `/api/site-image/${f.key}?v=${rows[0].version}` });
+  res.json({ url: `/api/site-image/${f.key}?v=${rows[0].version}&s=${currentCompany().slug}` });
 }));
 
 app.delete('/api/admin/site-image/:key', requireAdmin, requireCsrf, ah(async (req, res) => {

@@ -364,7 +364,6 @@ async function main() {
   `;
   await sql`CREATE INDEX IF NOT EXISTS product_categories_category_idx ON product_categories (category_id)`;
   if (legacy) await seedCategories();
-  await tenancy();
 
   // Every price change made from the admin portal (old -> new, who, when).
   await sql`
@@ -440,6 +439,9 @@ async function main() {
   `;
   await sql`CREATE INDEX IF NOT EXISTS auth_attempts_email_idx ON auth_attempts (email, created_at)`;
   await sql`CREATE INDEX IF NOT EXISTS auth_attempts_ip_idx ON auth_attempts (ip, created_at)`;
+
+  // Last, once every table exists: make them multi-tenant.
+  await tenancy();
 
   // These tables are only ever accessed server-side with the database
   // password. Enabling RLS (with no policies) blocks Supabase's public

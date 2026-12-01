@@ -26,12 +26,43 @@
         });
         return data;
       }
-      if (onPlatformPage) { location.replace('/'); return data; }
+      if (onPlatformPage) { if (!data.preview) location.replace('/'); return data; }
       window.ffStoreName = data.store.name;
+      window.ffBrandColor = data.store.color || '#7d5fbf';
+      brand(data.store);
       const apply = () => rebrand(data.store.name);
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', apply); else apply();
       return data;
     });
+
+  // Accent colour (the theme's two purples) and logo, from the store's branding settings.
+  function brand(store) {
+    if (store.color) {
+      const n = parseInt(store.color.slice(1), 16);
+      const dark = [n >> 16, (n >> 8) & 255, n & 255].map((v) => Math.round(v * 0.8)).map((v) => v.toString(16).padStart(2, '0')).join('');
+      const tint = [n >> 16, (n >> 8) & 255, n & 255].map((v) => Math.round(v * 0.12 + 255 * 0.88)).map((v) => v.toString(16).padStart(2, '0')).join('');
+      const css = document.createElement('style');
+      css.textContent = `:root{--rust:${store.color};--rust-dark:#${dark};--cream-dark:#${tint};}`;
+      document.head.appendChild(css);
+    }
+    if (store.logo) {
+      const css = document.createElement('style');
+      css.textContent = '.logo .logo-img{height:36px;width:auto;max-width:200px;display:block;object-fit:contain}.logo a{display:block}';
+      document.head.appendChild(css);
+      const put = () => {
+        const logo = document.querySelector('header .logo');
+        if (!logo) return;
+        const img = document.createElement('img');
+        img.className = 'logo-img'; img.src = store.logo; img.alt = store.name;
+        const target = logo.querySelector('a') || logo;
+        const tag = target.querySelector('.admin-tag');
+        target.textContent = '';
+        target.appendChild(img);
+        if (tag) target.appendChild(tag);
+      };
+      if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', put); else put();
+    }
+  }
 
   function rebrand(name) {
     if (document.title.includes(PLACEHOLDER)) document.title = document.title.split(PLACEHOLDER).join(name);

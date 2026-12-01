@@ -292,6 +292,7 @@
   function renderShell() {
     root.innerHTML = `
       <div class="admin-tabs" role="tablist">
+        <button class="admin-tab" data-tab="setup">Get started</button>
         <button class="admin-tab" data-tab="orders">Orders<span id="orderBadge"></span></button>
         <button class="admin-tab" data-tab="inventory">Inventory</button>
         <button class="admin-tab" data-tab="prices">Prices</button>
@@ -311,7 +312,7 @@
 
   function renderTab() {
     root.querySelectorAll('.admin-tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
-    ({ orders: renderOrders, inventory: renderInventory, prices: renderPrices, products: renderProducts, categories: renderCategories, order: renderOrder, delivery: renderDelivery, settings: renderSettings, site: renderSite, activity: renderActivity, guide: renderGuide })[tab]();
+    ({ setup: renderSetup, orders: renderOrders, inventory: renderInventory, prices: renderPrices, products: renderProducts, categories: renderCategories, order: renderOrder, delivery: renderDelivery, settings: renderSettings, site: renderSite, activity: renderActivity, guide: renderGuide })[tab]();
   }
 
   const thumb = (p) => p.image
@@ -881,6 +882,29 @@
     });
   }
 
+  // ---------- Get started: a checklist for a new store ----------
+  async function renderSetup() {
+    const panel = $('#adminPanel');
+    panel.innerHTML = '<p class="cart-empty">Loading…</p>';
+    let s;
+    try { s = await api('GET', '/api/admin/setup'); } catch (err) { panel.innerHTML = ''; return fail(err); }
+    const pct = Math.round((s.done / s.steps.length) * 100);
+    panel.innerHTML = `
+      <div class="admin-card">
+        <h2>${s.complete ? 'Your store is ready 🎉' : 'Get your store live'}</h2>
+        <p class="admin-muted">${s.done} of ${s.steps.length} steps done.</p>
+        <div style="height:8px;background:var(--cream-dark);margin:12px 0 18px;"><div style="height:100%;width:${pct}%;background:var(--rust);transition:width .3s"></div></div>
+        ${s.steps.map((st, i) => `
+          <div style="display:flex;gap:14px;align-items:flex-start;padding:14px 0;border-top:1px solid var(--line);">
+            <span style="flex:none;width:26px;height:26px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:.8rem;${st.done ? 'background:var(--rust);color:#fff;' : 'border:2px solid var(--line);color:#8a8074;'}">${st.done ? '✓' : i + 1}</span>
+            <div style="flex:1;min-width:0;"><strong>${esc(st.title)}</strong><p class="admin-muted" style="margin-top:2px;">${esc(st.text)}</p></div>
+            <button type="button" class="btn-small" data-go="${esc(st.tab)}">${st.done ? 'Review' : 'Do this'}</button>
+          </div>`).join('')}
+        <p style="margin-top:18px;"><a class="btn-small" href="/index.html" target="_blank" rel="noopener" style="display:inline-block;text-decoration:none;">View your store</a></p>
+      </div>`;
+    panel.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => { tab = b.dataset.go; renderTab(); window.scrollTo(0, 0); }));
+  }
+
   // ---------- Settings: store name, domain and this store's own accounts ----------
   // Each store connects its own Razorpay (payments), and optionally Delhivery
   // (PIN-code delivery check) and an SMTP account (order emails). Secret values are
@@ -1352,6 +1376,8 @@
     });
     try {
       await loadProducts();
+      // A store that isn't set up yet opens on its checklist; a finished one on its orders.
+      try { tab = (await api('GET', '/api/admin/setup')).complete ? 'orders' : 'setup'; } catch (e) { /* fall back to orders */ }
       renderShell();
     } catch (err) {
       showMessage(`<p class="auth-error show">${esc(err.message)}</p>`);

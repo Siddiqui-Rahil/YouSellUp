@@ -14,6 +14,12 @@
 //   anything else              → a store whose custom_domain matches
 //   DEFAULT_STORE_SLUG (env)   → fallback store for any other host (local dev)
 // If PLATFORM_DOMAIN is unset, every host that isn't matched above is the platform.
+//
+// Path mode (no wildcard DNS needed — e.g. on *.vercel.app, or whenever
+// PLATFORM_DOMAIN is unset, or STORE_URL_MODE=path): a store is entered at
+// /s/<slug>, which remembers it in a cookie and sends the visitor on to the store.
+// Meant for trying things out and small setups; wildcard subdomains or a
+// custom domain per store is the proper production setup.
 const { AsyncLocalStorage } = require('async_hooks');
 const crypto = require('crypto');
 const { query } = require('./db');
@@ -48,6 +54,14 @@ function slugFromName(name) {
 // ---------- hostname → store ----------
 const platformDomain = () => (process.env.PLATFORM_DOMAIN || '').toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '').replace(/:\d+$/, '');
 const cleanHost = (req) => String(req.hostname || '').toLowerCase().replace(/\.$/, '');
+const pathMode = () => process.env.STORE_URL_MODE === 'path'
+  || (process.env.STORE_URL_MODE !== 'subdomain' && (!platformDomain() || platformDomain().endsWith('.vercel.app')));
+
+function readCookie(req, name) {
+  const m = String(req.headers.cookie || '').match(new RegExp('(?:^|;\\s*)' + name + '=([^;]*)'));
+  return m ? decodeURIComponent(m[1]) : '';
+}
+const STORE_COOKIE = 'ys_store';
 
 const companyCache = new Map(); // key -> { at, company }
 const TTL_MS = 15000;
@@ -66,10 +80,21 @@ async function lookup(kind, value) {
 }
 function forgetCompany() { companyCache.clear(); }
 
+// Path mode: the store remembered by the /s/<slug> cookie, if there is one.
+async function cookieStore(req) {
+  const slug = readCookie(req, STORE_COOKIE).toLowerCase();
+  return slug && !validateSlug(slug) ? lookup('slug', slug) : null;
+}
+
 // → { platform: true } | { company } | { company: null } (unknown store)
 async function resolveHost(req) {
   const host = cleanHost(req);
   const root = platformDomain();
+  if (pathMode() && (!root || host === root || host === 'www.' + root || host.endsWith('.vercel.app'))) {
+    if (req.path.startsWith('/api/platform/')) return { platform: true };
+    const company = await cookieStore(req);
+    return company ? { company, preview: true } : { platform: true };
+  }
   if (root) {
     if (host === root || host === 'www.' + root) return { platform: true };
     if (host.endsWith('.' + root)) {
@@ -87,6 +112,7 @@ async function resolveHost(req) {
 // The public address of a store, built from how the visitor reached the platform
 // (so the port and http/https carry over, e.g. http://my-shop.localhost:3000).
 function storeUrl(req, slug) {
+  if (pathMode()) return `${req.protocol}://${req.get('host')}/s/${slug}`;
   const host = String(req.get('host') || platformDomain()).replace(/^www\./i, '');
   return `${req.protocol}://${slug}.${host}`;
 }
@@ -157,5 +183,6 @@ async function saveConfig(values, id = companyId()) {
 
 module.exports = {
   runWith, currentCompany, companyId, validateSlug, slugFromName, resolveHost, forgetCompany,
-  storeUrl, platformDomain, getConfig, saveConfig, CONFIG_FIELDS
+  storeUrl, platformDomain, getConfig, saveConfig, CONFIG_FIELDS, pathMode, STORE_COOKIE,
+  findCompanyBySlug: (slug) => lookup('slug', slug)
 };

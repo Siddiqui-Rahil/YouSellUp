@@ -13,6 +13,10 @@ uses the same theme and the **same database**; rows are told apart by a
 | `<slug>.PLATFORM_DOMAIN` | One store: its shop, `/login`, `/admin` and `/api/*`. |
 | a store's own domain | Same store, if set in admin → Settings (`companies.custom_domain`). |
 
+- **No wildcard DNS yet?** On `*.vercel.app` (or whenever `PLATFORM_DOMAIN` is unset, or `STORE_URL_MODE=path`)
+  stores are entered at `https://<platform>/s/<slug>` (and `/s/<slug>/admin`): that remembers the store in a
+  cookie and shows it. Good for trying things out and small setups; only one store per browser at a time.
+  For production use wildcard subdomains (`STORE_URL_MODE=subdomain`) or a custom domain per store.
 - `api/_lib/tenant.js` maps the request hostname to a `companies` row and keeps it for the rest
   of the request (`companyId()`); there is **no code path that runs a store query without it**.
   Every query in `api/index.js` and `api/_lib/*` filters on `company_id`.
@@ -36,9 +40,11 @@ uses the same theme and the **same database**; rows are told apart by a
      version it **adopts all existing rows into one company** (`LEGACY_STORE_SLUG`, default
      `fresh-fusion`) and keeps that store looking exactly as before. Safe to re-run.
 3. Optional demo data: `npm run seed -- demo` (creates the store `demo` with 16 sample products).
-4. `npm run local` (needs the Vercel CLI), open `http://localhost:3000` (platform page), sign up and
+4. `npm run dev` (no Vercel CLI needed; or `npm run local` to use it), open `http://localhost:3000` (platform page), sign up and
    create a store, then open `http://<slug>.localhost:3000/admin` (modern browsers resolve `*.localhost`).
-5. Deploy: import the GitHub repo in Vercel, add the variables from `.env.example`, set
+   Set `STORE_URL_MODE=path` to use `/s/<slug>` instead.
+5. `npm test` runs the end-to-end isolation tests against a **local** Postgres (it refuses remote databases).
+6. Deploy: import the GitHub repo in Vercel, add the variables from `.env.example`, set
    `PLATFORM_DOMAIN`, and add **both** the domain and the wildcard `*.PLATFORM_DOMAIN` to the Vercel
    project (wildcards need the domain's DNS on Vercel's nameservers). Each store then works at
    `https://<slug>.PLATFORM_DOMAIN` with no further setup.
@@ -65,6 +71,8 @@ Set these in Vercel (Project Settings → Environment Variables) and, for local 
 | `SESSION_SECRET` | Long random string that signs session cookies. Required on Vercel. |
 | `SECRETS_KEY` | Encrypts stores' saved API keys. Defaults to `SESSION_SECRET`; if it changes, saved keys must be re-entered. |
 | `PLATFORM_DOMAIN` | The platform's domain (see "How tenancy works"). `localhost` for local development. |
+| `STORE_URL_MODE` | `subdomain` or `path` (see above). Default: `path` on `*.vercel.app` or without `PLATFORM_DOMAIN`, otherwise `subdomain`. |
+| `MAX_PRODUCTS_PER_STORE` | Product cap per store (default 500). |
 | `DEFAULT_STORE_SLUG` | Optional: serve this store for any other host (handy for a single-store deployment or preview URLs). |
 | `DELHIVERY_TOKEN`, `SMTP_USER`, `SMTP_PASS`, `EMAIL_FROM`, `SMTP_HOST`, `SMTP_PORT` | Optional platform-wide fallbacks for stores that haven't set their own. |
 
@@ -94,6 +102,8 @@ node scripts/reconcile-payments.js                                     # settle 
 Each store has its own admin at `https://<store address>/admin`. The store owner's login (the email and password used to sign up on the platform) is an admin automatically. Grant others access with
 `node scripts/make-admin.js <store-slug> you@example.com` (add `--remove` to take it away).
 
+- **Get started:** a checklist for new stores (product, stock, delivery, payments, branding). A store that isn't set up yet opens here.
+- **Site content → Branding:** logo and accent colour, applied across the whole storefront.
 - **Settings:** store name, own domain, and the store's Razorpay / Delhivery / SMTP credentials.
 
 - **Orders:** paid orders with items, customer, phone, address and payment ID.
