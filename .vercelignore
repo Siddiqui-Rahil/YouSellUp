@@ -2,3 +2,6 @@ scripts
 supabase
 *.md
 .env.example
+.env*
+.git
+node_modules
