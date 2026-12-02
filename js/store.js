@@ -10,6 +10,11 @@
   const onPlatformPage = /^\/platform(\.html)?$/.test(location.pathname);
   window.ffStoreName = '';
 
+  // scroll effects (cosmetic; the pages work without them)
+  const fx = document.createElement('script');
+  fx.src = '/js/fx.js'; fx.defer = true;
+  document.head.appendChild(fx);
+
   window.ffStorePromise = fetch('/api/store', { credentials: 'same-origin' })
     .then((res) => (res.ok ? res.json() : res.status === 404 ? { missing: true } : null))
     .catch(() => null)
@@ -40,7 +45,8 @@
     if (store.color) {
       const n = parseInt(store.color.slice(1), 16);
       const dark = [n >> 16, (n >> 8) & 255, n & 255].map((v) => Math.round(v * 0.8)).map((v) => v.toString(16).padStart(2, '0')).join('');
-      const tint = [n >> 16, (n >> 8) & 255, n & 255].map((v) => Math.round(v * 0.12 + 255 * 0.88)).map((v) => v.toString(16).padStart(2, '0')).join('');
+      // alternate-section background: the accent, mostly dark (the theme is dark)
+      const tint = [n >> 16, (n >> 8) & 255, n & 255].map((v, i) => Math.round(v * 0.14 + [10, 9, 17][i] * 0.86 + 6)).map((v) => v.toString(16).padStart(2, '0')).join('');
       const css = document.createElement('style');
       css.textContent = `:root{--rust:${store.color};--rust-dark:#${dark};--cream-dark:#${tint};}`;
       document.head.appendChild(css);

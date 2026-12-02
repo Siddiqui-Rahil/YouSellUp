@@ -774,3 +774,141 @@ body.nav-open .nav-drawer{transform:none;visibility:visible;}
 .admin-vg-title{position:absolute;top:-36px;left:-2px;padding:3px 12px;background:var(--rust,#7d5fbf);color:#fff;font-size:0.78rem;font-weight:500;letter-spacing:.04em;border-radius:3px;line-height:1.4;}
 .admin-vg-title span{opacity:.8;font-weight:400;}
 .admin-vbadge{display:inline-block;margin-left:8px;padding:1px 8px;border:1px solid var(--rust,#7d5fbf);border-radius:999px;font:500 0.68rem Poppins,sans-serif;letter-spacing:.04em;color:var(--rust,#7d5fbf);background:#fff;vertical-align:middle;white-space:nowrap;}
+
+
+/* =====================================================================
+   DARK THEME + SCROLL EFFECTS
+   Everything above is the light design; this section turns it dark by
+   redefining the palette and overriding the colours that were hard-coded.
+   A store's accent colour (js/store.js) still replaces --rust.
+   ===================================================================== */
+:root{
+  color-scheme:dark;
+  --cream:#0a0911;          /* page background */
+  --cream-dark:#15122a;     /* alternate sections */
+  --ink:#ece8f7;            /* main text */
+  --line:rgba(255,255,255,.10);
+  --surface:rgba(255,255,255,.045);   /* glass cards */
+  --surface-solid:#14111f;
+  --surface-2:#1d1a31;
+  --muted:#a59dbd;          /* secondary text */
+  --soft:#cbc4df;           /* body copy */
+  --accent-text:#b9a6ff;    /* purple text on dark */
+}
+html{background:var(--cream);}
+body,.admin-body{background:transparent; color:var(--ink);} /* transparent so the .fx-orbs glow behind the page shows */
+::selection{background:var(--rust); color:#fff;}
+a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--accent-text); outline-offset:2px;}
+
+/* glass header: gets stronger as you scroll (js/fx.js adds .scrolled) */
+header{
+  background:rgba(10,9,17,.45);
+  -webkit-backdrop-filter:blur(10px) saturate(140%); backdrop-filter:blur(10px) saturate(140%);
+  border-bottom-color:transparent;
+  transition:background .3s, backdrop-filter .3s, -webkit-backdrop-filter .3s, border-color .3s, padding .3s;
+}
+header.scrolled{
+  background:rgba(10,9,17,.72);
+  -webkit-backdrop-filter:blur(22px) saturate(160%); backdrop-filter:blur(22px) saturate(160%);
+  border-bottom-color:var(--line);
+  padding-top:14px; padding-bottom:14px;
+}
+nav a{color:var(--soft);}
+nav a:hover{color:#fff;}
+
+/* ambient blurred colour behind everything; moves as you scroll */
+.fx-orbs{position:fixed; inset:0; z-index:-1; overflow:hidden; pointer-events:none;}
+.fx-orbs i{position:absolute; border-radius:50%; filter:blur(80px); opacity:.6; will-change:transform;}
+.fx-orbs i:nth-child(1){width:46vmax; height:46vmax; left:-8vmax; top:-8vmax; background:radial-gradient(circle,var(--rust),transparent 68%);}
+.fx-orbs i:nth-child(2){width:38vmax; height:38vmax; right:-6vmax; top:30vh; background:radial-gradient(circle,#d96aa7,transparent 68%); opacity:.34;}
+.fx-orbs i:nth-child(3){width:42vmax; height:42vmax; left:20vw; bottom:-22vmax; background:radial-gradient(circle,#3e7be0,transparent 68%); opacity:.3;}
+
+/* hero: pastel/photo slides are tinted dark and fade into the page below */
+.slide::after{background:linear-gradient(180deg, rgba(10,9,17,.50) 0%, rgba(10,9,17,.62) 55%, var(--cream) 100%);}
+
+/* backgrounds that were white → glass */
+.product-card,.auth-card,.checkout-address-box,.admin-card,.admin-product,.admin-rank,.tag-option,
+.category-chip,.admin-rank-btns button,.admin-bulk,.modal-box,.crop-dialog,.group-option img{
+  background:var(--surface);
+  -webkit-backdrop-filter:blur(14px); backdrop-filter:blur(14px);
+}
+.modal-box,.crop-dialog,.nav-drawer{background:var(--surface-solid);}
+.admin-bulk select,.admin-bulk input,.modal-box input[type="email"]{background:var(--cream); color:var(--ink);}
+.admin-thumb,.admin-photo,.crop-stage,.pdp-viewer-scroll img{background:var(--surface-2);}
+.admin-photo-btns{background:rgba(20,17,31,.92);}
+.admin-photo-btns button:hover:not(:disabled){background:var(--surface-2);}
+.admin-table td{border-bottom-color:var(--line);}
+.admin-product-body{border-top-color:var(--line);}
+.admin-row-changed{background:rgba(255,200,90,.08);}
+.admin-loader{background:rgba(10,9,17,.7); color:var(--ink); -webkit-backdrop-filter:blur(8px); backdrop-filter:blur(8px);}
+.circle-photo{border-color:var(--surface-2); box-shadow:0 20px 60px rgba(0,0,0,.5);}
+.product-card:hover{box-shadow:0 22px 50px rgba(0,0,0,.55); border-color:rgba(255,255,255,.18);}
+.contact{background:linear-gradient(180deg,#0e0b1d,#07060d); color:var(--ink);}
+.contact-link .icon{border-color:var(--line);}
+footer{border-top-color:var(--line); color:var(--muted);}
+.nav-overlay{background:rgba(0,0,0,.6);}
+.drawer-link{color:var(--ink);}
+.drawer-link:hover,.drawer-link:focus-visible{background:rgba(255,255,255,.06);}
+.drawer-link.active{background:rgba(255,255,255,.05);}
+
+/* greys that were dark-on-light → light-on-dark */
+.hero.hero--light .hero-caption p,.story-text p,.pdp-desc,.modal-box p.modal-copy,.modal-success,.auth-switch,
+.account-address-text,.cart-row-qty,.order-detail-address,.group-option,.admin-sum-meta,.admin-guide-body,
+.variant-chip,.drawer-close,.admin-form-grid label,.admin-cats .admin-check{color:var(--soft);}
+.section-sub,.breadcrumb,.pdp-nav .pdp-nav-label,.auth-card .auth-sub,.auth-field label,.auth-optional,
+.account-card .account-email,.account-card .account-meta,.account-loading,.account-address-empty,.account-empty,
+.order-row .order-meta,.cart-empty,.cart-row-remove,.order-confirm .order-id,.addr-fields label,.addr-fields .addr-hint,
+.pdp-group h2,.checkout-login-hint,.admin-muted,.admin-tab,.admin-table th,.admin-rank-n,.pay-hint,.ship-note,
+.pdp-cats a,.admin-cats legend,.site-label,.product-card.sold-out .product-price,.pdp-price,.admin-handle{color:var(--muted);}
+.admin-tab.active{color:#fff;}
+.auth-link,.auth-switch a,.btn-link,.breadcrumb a{color:var(--accent-text);}
+.product-price,.cart-row-info .cart-row-price{color:var(--accent-text);}
+
+/* purple-on-light accents */
+.auth-error,.admin-price-in.admin-invalid{background:rgba(139,111,224,.16); color:#d8ccff;}
+.admin-flag,.admin-table .neg,.pin-status.no,.btn-small.btn-danger{color:#d8ccff;}
+.btn-small.btn-danger{border-color:#8b6fe0;}
+.btn-small.btn-danger:hover{background:#8b6fe0; color:#fff;}
+.admin-toast.error{background:#5a3fa0;}
+.pdp-buy-msg.error{color:#ff8a80;}
+.pin-status.ok,.admin-ok,.admin-table .pos{color:#6fd18a;}
+
+/* "dark" buttons were ink-coloured (now light), so give them a dark face */
+.product-info .card-actions .buy-now-btn,.pdp-buy-actions .buy-now-btn,.sold-out-badge,.admin-toast{
+  background:#2a2545; color:#fff; border:1px solid var(--line);
+}
+.product-info .card-actions .buy-now-btn:hover,.pdp-buy-actions .buy-now-btn:hover{background:#3a3263;}
+.product-info .btn:hover{background:var(--rust); border-color:var(--rust); color:#fff;}
+.btn{box-shadow:0 8px 24px -10px var(--rust);}
+.btn:hover{box-shadow:0 12px 30px -8px var(--rust);}
+.category-chip{color:var(--ink);}
+.category-chip:hover{border-color:var(--rust);}
+
+/* ---------- scroll-linked effects (js/fx.js sets the variables) ---------- */
+html.fx [data-reveal]{
+  opacity:0; transform:translateY(34px) scale(.975); filter:blur(14px);
+  transition:opacity .9s ease, transform .9s cubic-bezier(.2,.7,.2,1), filter .9s ease;
+  transition-delay:var(--d,0ms);
+}
+html.fx [data-reveal].in{opacity:1; transform:none; filter:blur(0);}
+html.fx .hero-caption{
+  filter:blur(calc(var(--hero-p,0) * 14px));
+  opacity:calc(1 - var(--hero-p,0) * 1.15);
+  transform:translateY(calc(var(--hero-p,0) * -50px)) scale(calc(1 - var(--hero-p,0) * .04));
+  will-change:transform,filter,opacity;
+}
+html.fx .hero .slide{transform:translateY(calc(var(--hero-y,0) * 1px)) scale(1.08); will-change:transform;}
+/* a soft highlight follows the pointer across glass cards */
+[data-glow]{position:relative;}
+[data-glow]::before{
+  content:""; position:absolute; inset:0; pointer-events:none; z-index:1; opacity:0; transition:opacity .3s;
+  background:radial-gradient(420px circle at var(--mx,50%) var(--my,50%), rgba(167,139,250,.16), transparent 45%);
+}
+[data-glow]:hover::before{opacity:1;}
+
+@media (prefers-reduced-motion:reduce){
+  html.fx [data-reveal]{opacity:1; transform:none; filter:none; transition:none;}
+  html.fx .hero-caption,html.fx .hero .slide{filter:none; opacity:1; transform:none;}
+  .fx-orbs i{display:none;}
+  header,header.scrolled{transition:none;}
+}

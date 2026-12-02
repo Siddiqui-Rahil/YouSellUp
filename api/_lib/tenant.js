@@ -93,7 +93,11 @@ async function resolveHost(req) {
   if (pathMode() && (!root || host === root || host === 'www.' + root || host.endsWith('.vercel.app'))) {
     if (req.path.startsWith('/api/platform/')) return { platform: true };
     const company = await cookieStore(req);
-    return company ? { company, preview: true } : { platform: true };
+    if (company) return { company, preview: true };
+    // A single-store deployment (or local preview): DEFAULT_STORE_SLUG is shown when no store was chosen.
+    const fallback = (process.env.DEFAULT_STORE_SLUG || '').toLowerCase();
+    const def = fallback ? await lookup('slug', fallback) : null;
+    return def ? { company: def } : { platform: true };
   }
   if (root) {
     if (host === root || host === 'www.' + root) return { platform: true };

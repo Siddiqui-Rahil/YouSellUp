@@ -6,6 +6,9 @@ uses the same theme and the **same database**; rows are told apart by a
 
 > **Prepaid only:** there is no cash on delivery. Checkout is Razorpay-only; when a store has connected Delhivery, PIN codes that only support COD are treated as undeliverable.
 
+## Look and feel
+The whole theme is dark, with glass cards and a frosted header. `js/fx.js` (loaded by `js/store.js`) adds the scroll effects: blurred colour glows that drift behind the page, sections that fade in out of a blur, a hero that blurs away as you scroll, and a pointer highlight on cards. They switch off for visitors who prefer reduced motion. A store's accent colour (admin → Site content → Branding) recolours buttons and glows.
+
 ## How tenancy works
 | Address | What it is |
 |---|---|
