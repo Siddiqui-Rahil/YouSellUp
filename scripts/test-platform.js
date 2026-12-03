@@ -161,6 +161,7 @@ const server = http.createServer(app).listen(0, async () => {
     r = await loginX.call('GET', '/api/admin/themes'); ok(r.json.published.id === 'neon' && r.json.previous.id === 'terra', 'Admin → Themes shows the picked look as live, with the old one restorable');
 
     section('Store addresses');
+    const r2url = (x) => x.json.store.favicon;
     const A = mk(`${SA}.ys.test`), B = mk(`${SB}.ys.test`), X = mk('nope-' + run + '.ys.test');
     r = await X.call('GET', '/api/store'); ok(r.status === 404, 'unknown store → 404');
     r = await A.call('GET', '/api/store'); ok(r.json.store.name === 'Alpha Shop', 'store info');
@@ -196,6 +197,11 @@ const server = http.createServer(app).listen(0, async () => {
     r = await A.call('PUT', '/api/admin/site-content', { values: { brand_color: '#118844' } }); ok(r.status === 200, 'valid accent colour saved');
     r = await A.call('POST', '/api/admin/site-image/logo_image', { data: png }); ok(r.status === 200, 'logo uploaded');
     r = await A.call('GET', '/api/store'); ok(r.json.store.color === '#118844' && /logo_image/.test(r.json.store.logo), 'branding is returned to every page');
+    r = await A.call('POST', '/api/admin/site-image/favicon_image', { data: png }); ok(r.status === 200, 'a browser tab icon can be uploaded');
+    r = await A.call('GET', '/api/store'); ok(/favicon_image/.test(r.json.store.favicon), "the store's tab icon is returned to every page");
+    r = await B.call('GET', '/api/store'); ok(!r.json.store.favicon, "another store does not get this store's tab icon");
+    r = await A.call('GET', r2url(await A.call('GET', '/api/store'))); ok(r.status === 200 && /image/.test(r.headers['content-type'] || ''), 'the tab icon is served as an image');
+    r = await A.call('DELETE', '/api/admin/site-image/favicon_image'); r = await A.call('GET', '/api/store'); ok(!r.json.store.favicon, 'the tab icon can be removed');
     r = await B.call('GET', '/api/store'); ok(r.json.store.color === null && r.json.store.logo === null, "B has none of A's branding");
 
     section('Setup checklist');

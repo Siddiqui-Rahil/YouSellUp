@@ -101,6 +101,7 @@
         if (!previewing) { try { localStorage.setItem(CACHE_KEY, JSON.stringify({ slug: data.store.slug, color: data.store.color, theme: data.theme })); } catch (e) { /* storage full or blocked */ } }
       }
       logo(data.store);
+      tabIcon(data.store);
       const apply = () => rebrand(data.store.name);
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', apply); else apply();
       return data;
@@ -218,6 +219,22 @@
     announceText = text || '';
     if (document.body) return paintAnnouncement();
     if (!announceQueued) { announceQueued = true; document.addEventListener('DOMContentLoaded', paintAnnouncement); }
+  }
+
+  // ---------- browser tab icon ----------
+  // The store's own tab icon, else its logo; stores with neither keep the default icon in the page.
+  function tabIcon(store) {
+    const url = store.favicon || store.logo;
+    if (!url) return;
+    const put = () => {
+      document.querySelectorAll('link[rel="icon"],link[rel="shortcut icon"]').forEach((l) => l.remove());
+      const icon = document.createElement('link');
+      icon.rel = 'icon'; icon.href = url;
+      document.head.appendChild(icon);
+      const touch = document.querySelector('link[rel="apple-touch-icon"]');
+      if (touch) touch.href = url;
+    };
+    if (document.head) put(); else document.addEventListener('DOMContentLoaded', put);
   }
 
   // ---------- logo ----------

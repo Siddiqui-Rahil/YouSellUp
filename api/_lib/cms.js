@@ -13,6 +13,7 @@ const GROUPS = [
 ];
 const FIELDS = [
   { key: 'logo_image', group: 'Logo & colour', label: 'Logo', type: 'image', help: 'Shown in the header instead of your store name. A PNG with a transparent background, about 400 pixels wide, looks best.' },
+  { key: 'favicon_image', group: 'Logo & colour', label: 'Browser tab icon', type: 'image', help: 'The tiny picture on the browser tab and in bookmarks. A simple, square picture (at least 64 x 64 pixels) works best. If you leave it empty, your logo is used.' },
   { key: 'brand_color', group: 'Logo & colour', label: 'Accent colour', type: 'text', max: 7, help: 'Used for buttons, prices and highlights. Pick a colour, or leave it unset to use your theme\u2019s own.' },
 
   { key: 'hero_image_1', group: 'Top banner', label: 'Banner picture 1', type: 'image', help: 'A wide photo, at least 1600 pixels across, works best.' },

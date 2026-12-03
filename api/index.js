@@ -171,11 +171,12 @@ app.get('/api/store', ah(async (req, res) => {
   const c = currentCompany();
   // Branding every page needs straight away: the accent colour and the logo.
   const [{ rows }, themeRows] = await Promise.all([
-    query("SELECT key, value, (image_data IS NOT NULL) AS has_image, version FROM site_content WHERE company_id = $1 AND key IN ('brand_color', 'logo_image')", [c.id]),
+    query("SELECT key, value, (image_data IS NOT NULL) AS has_image, version FROM site_content WHERE company_id = $1 AND key IN ('brand_color', 'logo_image', 'favicon_image')", [c.id]),
     query("SELECT key, value FROM settings WHERE company_id = $1 AND key IN ('theme_published', 'theme_draft')", [c.id])
   ]);
   const color = (rows.find((r) => r.key === 'brand_color') || {}).value;
   const logo = rows.find((r) => r.key === 'logo_image' && r.has_image);
+  const favicon = rows.find((r) => r.key === 'favicon_image' && r.has_image);
   // The theme: the published one. A logged-in admin of THIS store previewing (?preview=1) sees their draft instead.
   const saved = (k) => { const r = themeRows.rows.find((x) => x.key === k); try { return r ? JSON.parse(r.value) : null; } catch { return null; } };
   let chosen = saved('theme_published');
@@ -189,7 +190,8 @@ app.get('/api/store', ah(async (req, res) => {
     store: {
       name: c.name, slug: c.slug,
       color: color && COLOR_RE.test(color) ? color : null,
-      logo: logo ? `/api/site-image/logo_image?v=${logo.version}&s=${c.slug}` : null
+      logo: logo ? `/api/site-image/logo_image?v=${logo.version}&s=${c.slug}` : null,
+      favicon: favicon ? `/api/site-image/favicon_image?v=${favicon.version}&s=${c.slug}` : null
     },
     theme: { ...themes.forStorefront(chosen), previewing }
   });
