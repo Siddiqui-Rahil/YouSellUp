@@ -1,6 +1,6 @@
 // Applies text and images edited in /admin → Site content on top of the
 // built-in defaults in the page. If the request fails the page just keeps its defaults.
-(async function ffCms() {
+window.ffCmsPromise = (async function ffCms() { // (js/store.js waits for this before it reveals the page)
   let data;
   try {
     const res = await fetch('/api/site-content', { credentials: 'same-origin' });

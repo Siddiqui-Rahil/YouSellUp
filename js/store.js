@@ -21,6 +21,38 @@
   let lastStore = null;
   let gotLive = false; // the preview frame has received a live edit from the admin
 
+  // ---- no flash of placeholder content ----
+  // The pages are static: they say "YouSellUp" and carry default wording until we know which store this is. So the
+  // page is kept hidden until the store's name, logo, theme and homepage text have been applied, then it fades in,
+  // and nobody sees the placeholders turn into the real thing. (Not on the platform pages: they are not store pages.)
+  // If anything is slow or fails, the page still appears after a few seconds rather than staying blank.
+  const html = document.documentElement;
+  let revealed = false;
+  function reveal() { if (revealed) return; revealed = true; html.classList.remove('ys-cloak'); }
+  if (!onPlatformPage) {
+    html.classList.add('ys-cloak');
+    const css = document.createElement('style');
+    css.textContent =
+      'html.ys-cloak body{opacity:0} html body{transition:opacity .3s ease}' +
+      // a small spinner, but only if it is taking a while (a fast load never shows it)
+      'html.ys-cloak::after{content:"";position:fixed;top:50%;left:50%;width:30px;height:30px;margin:-15px 0 0 -15px;border:2px solid rgba(150,140,180,.25);' +
+      'border-top-color:#b9a6ff;border-radius:50%;opacity:0;animation:ys-spin .8s linear infinite,ys-in .2s ease .7s forwards}' +
+      '@keyframes ys-spin{to{transform:rotate(360deg)}}@keyframes ys-in{to{opacity:1}}' +
+      '@media (prefers-reduced-motion:reduce){html body{transition:none}html.ys-cloak::after{animation:none}}';
+    document.head.appendChild(css);
+    setTimeout(reveal, 3000);
+  }
+  // Called once /api/store has answered and been applied.
+  async function settle(data) {
+    if (revealed) return;
+    if (!data || data.missing || onPlatformPage) return reveal();       // unreachable, "store not found", or a platform page
+    if (data.platform) return;                                           // a store page on the platform address: we are about to redirect, stay hidden
+    await new Promise((r) => (document.readyState === 'loading' ? document.addEventListener('DOMContentLoaded', r) : r()));
+    // the homepage text and images come from a second request (cms.js): wait for it too, so the defaults never show
+    if (window.ffCmsPromise) { try { await Promise.race([window.ffCmsPromise, new Promise((r) => setTimeout(r, 1500))]); } catch (e) { /* show what we have */ } }
+    requestAnimationFrame(() => requestAnimationFrame(reveal));          // let one frame paint with everything applied
+  }
+
   // scroll effects (cosmetic; the pages work without them)
   const fx = document.createElement('script');
   fx.src = '/js/fx.js'; fx.defer = true;
@@ -60,6 +92,8 @@
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', apply); else apply();
       return data;
     });
+
+  window.ffStorePromise.then(settle);
 
   // Live changes from the admin's customizer (same origin only).
   if (previewing) {
@@ -134,15 +168,21 @@
     announce(s.announcement);
   }
 
+  // The theme can be applied more than once while the page loads (first from the cached copy, then from the
+  // server's answer). So the text is remembered and drawn from the LATEST value; a step queued earlier with an
+  // older value must never undo a newer one.
+  let announceText = '', announceQueued = false;
+  function paintAnnouncement() {
+    let bar = document.querySelector('.ys-announce');
+    if (!announceText) { if (bar) bar.remove(); document.body.classList.remove('has-announce'); return; }
+    if (!bar) { bar = document.createElement('div'); bar.className = 'ys-announce'; bar.setAttribute('role', 'status'); document.body.prepend(bar); }
+    bar.textContent = announceText; // text only, never markup
+    document.body.classList.add('has-announce');
+  }
   function announce(text) {
-    const make = () => {
-      let bar = document.querySelector('.ys-announce');
-      if (!text) { if (bar) bar.remove(); document.body.classList.remove('has-announce'); return; }
-      if (!bar) { bar = document.createElement('div'); bar.className = 'ys-announce'; bar.setAttribute('role', 'status'); document.body.prepend(bar); }
-      bar.textContent = text; // text only, never markup
-      document.body.classList.add('has-announce');
-    };
-    if (document.body) make(); else document.addEventListener('DOMContentLoaded', make);
+    announceText = text || '';
+    if (document.body) return paintAnnouncement();
+    if (!announceQueued) { announceQueued = true; document.addEventListener('DOMContentLoaded', paintAnnouncement); }
   }
 
   // ---------- logo ----------
