@@ -285,7 +285,32 @@
     });
   }
 
-  // ---------- steps 3-4: filled in by the following commits ----------
+  let wantSamples = null;
+  function renderStep3() {
+    if (wantSamples === null) wantSamples = true;
+    const opt = (v, title, text) => `<button type="button" class="wz-theme wz-choice" role="radio" data-v="${v}" aria-checked="${wantSamples === (v === 'yes')}">
+        <span class="wz-theme-body"><strong>${title}</strong><em>${text}</em></span></button>`;
+    $('wzCard').innerHTML = `
+      <h1>Add your products</h1>
+      <p class="wz-sub">Want to see your store with products in it? Start with a few samples and replace them with your own whenever you like.</p>
+      <div class="wz-themes" role="radiogroup" aria-label="Products">
+        ${opt('yes', 'Start with sample products', '8 ready-made products with pictures, prices and categories. Remove them in one click from Admin \u2192 Products.')}
+        ${opt('no', 'I will add my own', 'Start with an empty shop and add your products from your admin.')}
+      </div>
+      ${nav({ skip: true, nextLabel: 'Continue' })}`;
+    $('wzCard').querySelectorAll('.wz-choice').forEach((b) => b.addEventListener('click', () => {
+      wantSamples = b.dataset.v === 'yes';
+      $('wzCard').querySelectorAll('.wz-choice').forEach((x) => x.setAttribute('aria-checked', String(x.dataset.v === b.dataset.v)));
+    }));
+    wire({
+      async next() {
+        if (wantSamples) await api('POST', `/api/platform/stores/${store.id}/sample-products`);
+        return true;
+      }
+    });
+  }
+
+  // ---------- step 4: filled in by the following commits ----------
   function renderComing(title, text, { last } = {}) {
     $('wzCard').innerHTML = `
       <h1>${esc(title)}</h1>
@@ -319,7 +344,7 @@
     if (step >= DONE) return renderDone();
     if (step === 1) return renderStep1();
     if (step === 2) return renderStep2();
-    if (step === 3) return renderComing('Add your products', 'Add a product, import a spreadsheet, or start with samples.');
+    if (step === 3) return renderStep3();
     return renderComing('Get paid & ship', 'Choose how customers pay and what delivery costs.', { last: true });
   }
 

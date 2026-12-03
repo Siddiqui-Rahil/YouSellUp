@@ -138,6 +138,11 @@ const server = http.createServer(app).listen(0, async () => {
     r = await pa.call('PUT', `/api/platform/stores/${idX}/theme`, { id: 'nope' }); ok(r.status === 400, 'an unknown theme is refused');
     r = await pa.call('PUT', `/api/platform/stores/${idX}/theme`, { id: 'terra', settings: { accent: 'red' } }); ok(r.status === 400, 'an invalid setting is refused');
     r = await noCsrf.call('PUT', `/api/platform/stores/${idX}/theme`, { id: 'terra' }); ok(r.status === 403, 'choosing a look needs a CSRF token');
+    r = await noCsrf.call('POST', `/api/platform/stores/${idX}/sample-products`); ok(r.status === 403, 'sample products at setup need a CSRF token');
+    r = await pb.call('POST', `/api/platform/stores/${idX}/sample-products`); ok(r.status === 404, "another owner cannot fill this store with samples");
+    r = await pa.call('POST', `/api/platform/stores/${idX}/sample-products`); ok(r.status === 200 && r.json.added === 8, 'the owner can start a new store with sample products');
+    r = await pa.call('POST', `/api/platform/stores/${idX}/sample-products`); ok(r.status === 200 && r.json.added === 0, 'doing it twice adds nothing more');
+    ok((await query('SELECT count(*)::int AS n FROM products WHERE company_id = $1', [idX])).rows[0].n === 8, 'the new store has exactly 8 products');
     r = await pb.call('PUT', `/api/platform/stores/${idX}/theme`, { id: 'terra' }); ok(r.status === 404, "another owner cannot change this store's look");
     r = await mk('ys.test').call('PUT', `/api/platform/stores/${idX}/theme`, { id: 'terra' }); ok(r.status === 401 || r.status === 403, 'a logged-out visitor cannot choose a look');
     r = await mk(`${SX}.ys.test`).call('GET', '/api/store'); ok(r.json.theme.id === 'aurora', 'the store still shows the default after all those refusals');

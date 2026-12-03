@@ -6,10 +6,21 @@
   if (!grid) return;
 
   let products, categories;
-  try {
+  // The last catalog is kept for this tab, so going back or opening the shop again paints at once;
+  // the fresh copy is fetched right behind it and replaces it only if something changed.
+  const CACHE_KEY = 'ys.catalog.' + location.host;
+  const fetchCatalog = async () => {
     const res = await fetch('/api/catalog');
     if (!res.ok) throw new Error('catalog');
-    ({ products, categories } = await res.json());
+    const text = await res.text();
+    try { sessionStorage.setItem(CACHE_KEY, text); } catch (e) { /* storage full or blocked: fine */ }
+    return text;
+  };
+  let first = null, freshText = null;
+  try { first = sessionStorage.getItem(CACHE_KEY); } catch (e) { /* ignore */ }
+  try {
+    if (!first) first = freshText = await fetchCatalog();
+    ({ products, categories } = JSON.parse(first));
   } catch (err) {
     grid.innerHTML = '<p class="cart-empty">We couldn’t load the collection right now. Please refresh in a moment.</p>';
     return;
@@ -95,7 +106,7 @@
   function card(p) {
     const name = ffEscapeHtml(p.name);
     const href = '/products/' + encodeURIComponent(p.slug) + '.html';
-    const img = p.image ? `<img src="${ffEscapeHtml(encodeURI(p.image))}" alt="${name}">` : '';
+    const img = p.image ? `<img src="${ffEscapeHtml(encodeURI(p.image))}" alt="${name}" loading="lazy" decoding="async">` : '';
     const badge = p.inStock
       ? '<span class="in-stock-badge">In Stock</span>'
       : '<span class="sold-out-badge">Sold Out</span>';
@@ -124,4 +135,16 @@
   drawBar();
   drawTiles();
   drawGrid();
+
+  // behind a cached first paint: fetch the fresh catalog and redraw if it is different
+  if (freshText === null) {
+    try {
+      const text = await fetchCatalog();
+      if (text !== first) {
+        ({ products, categories } = JSON.parse(text));
+        if (!categories.some((c) => c.slug === active)) active = '';
+        drawBar(); drawTiles(); drawGrid();
+      }
+    } catch (e) { /* keep what is on screen */ }
+  }
 })();

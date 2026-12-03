@@ -1858,19 +1858,8 @@ app.delete('/api/admin/products/:id', requireAdmin, requireCsrf, ah(async (req, 
 }));
 
 // ---- Sample products: a few ready-made products so a new store can see how it looks before real ones are added ----
-// Their photos live in /media/samples, which is also how they are recognised again for one-click removal.
-const SAMPLES = [
-  { name: 'Ceramic Coffee Mug', price: 499, cat: 'Home', file: 'ceramic-coffee-mug', text: 'A sturdy 300 ml ceramic mug with a comfortable handle. Dishwasher safe.' },
-  { name: 'Soy Wax Candle', price: 699, cat: 'Home', file: 'soy-wax-candle', text: 'A hand-poured soy candle with a soft, calming scent. Burns for about 40 hours.' },
-  { name: 'Steel Water Bottle', price: 649, cat: 'Home', file: 'steel-water-bottle', text: 'Keeps drinks cold for 24 hours or hot for 12. Leak-proof lid, 750 ml.' },
-  { name: 'Desk Plant', price: 549, cat: 'Home', file: 'desk-plant', text: 'A low-maintenance plant in a simple pot. Brightens any desk or shelf.' },
-  { name: 'Classic Cotton Tee', price: 799, cat: 'Fashion', file: 'classic-cotton-tee', text: 'A soft everyday t-shirt in 100% cotton with a relaxed fit.' },
-  { name: 'Canvas Tote Bag', price: 899, cat: 'Fashion', file: 'canvas-tote-bag', text: 'A roomy tote in thick canvas with an inner pocket. Carries groceries, books or a laptop.' },
-  { name: 'Leather Wallet', price: 1299, cat: 'Accessories', file: 'leather-wallet', text: 'A slim wallet in soft leather with six card slots and a coin pocket.' },
-  { name: 'Wireless Earbuds', price: 1999, cat: 'Accessories', file: 'wireless-earbuds', text: 'Bluetooth earbuds with clear sound and a charging case. Up to 20 hours of play time.' }
-];
-const sampleIds = async (q = query) => (await q(`SELECT DISTINCT p.id, p.sku FROM products p JOIN product_images i ON i.product_id = p.id
-  WHERE p.company_id = $1 AND i.url LIKE '/media/samples/%' AND NOT EXISTS (SELECT 1 FROM product_images o WHERE o.product_id = p.id AND (o.url IS NULL OR o.url NOT LIKE '/media/samples/%'))`, [companyId()])).rows;
+const { SAMPLES, sampleRows, addSamples } = require('./_lib/samples');
+const sampleIds = () => sampleRows(sql, companyId());
 
 app.get('/api/admin/sample-products', requireAdmin, ah(async (req, res) => {
   res.json({ count: (await sampleIds()).length, available: SAMPLES.length });
@@ -1880,29 +1869,7 @@ app.post('/api/admin/sample-products', requireAdmin, requireCsrf, ah(async (req,
   if ((await sampleIds()).length) return bad(res, 'Sample products are already in your store. Remove them first if you want to add them again.');
   const have = Number((await query('SELECT count(*)::int AS n FROM products WHERE company_id = $1', [companyId()])).rows[0].n);
   if (have + SAMPLES.length > MAX_PRODUCTS) return bad(res, `A store can have up to ${MAX_PRODUCTS} products.`);
-  // (slugs are worked out first: a transaction holds its connection, and the slug checks need one too)
-  const catSlug = {}, prodSlug = [];
-  for (const name of [...new Set(SAMPLES.map((x) => x.cat))]) catSlug[name] = await uniqueCategorySlug(name);
-  for (const x of SAMPLES) prodSlug.push(await uniqueSlug(x.name));
-  const added = await transaction(async (tx) => {
-    const catIds = {};
-    for (const name of [...new Set(SAMPLES.map((x) => x.cat))]) {
-      const found = (await tx`SELECT id FROM categories WHERE company_id = ${companyId()} AND lower(name) = lower(${name})`).rows[0];
-      catIds[name] = found ? found.id : (await tx`INSERT INTO categories (company_id, name, slug, sort_order)
-        VALUES (${companyId()}, ${name}, ${catSlug[name]}, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM categories WHERE company_id = ${companyId()})) RETURNING id`).rows[0].id;
-    }
-    let n = (await tx`SELECT COALESCE(MAX(substring(sku from '([0-9]+)$')::int), 0) AS n FROM products WHERE company_id = ${companyId()} AND sku ~ '-[0-9]+$'`).rows[0].n;
-    let top = (await tx`SELECT COALESCE(MIN(sort_order), 1) - 1 AS n FROM products WHERE company_id = ${companyId()}`).rows[0].n - SAMPLES.length;
-    for (const [i, x] of SAMPLES.entries()) {
-      const slug = prodSlug[i], sku = 'SKU-' + String(++n).padStart(3, '0');
-      const row = (await tx`INSERT INTO products (company_id, product_name, slug, sku, link, price, description, active, sort_order)
-        VALUES (${companyId()}, ${x.name}, ${slug}, ${sku}, ${'/products/' + slug + '.html'}, ${x.price}, ${x.text}, true, ${top++}) RETURNING id`).rows[0];
-      await tx`INSERT INTO inventory (company_id, product_id, product_name, product_slug, quantity) VALUES (${companyId()}, ${sku}, ${x.name}, ${slug}, 25)`;
-      await tx`INSERT INTO product_images (company_id, product_id, url, position) VALUES (${companyId()}, ${row.id}, ${'/media/samples/' + x.file + '.svg'}, 0)`;
-      await setProductCategories(tx, row.id, [catIds[x.cat]]);
-    }
-    return SAMPLES.length;
-  });
+  const added = await transaction((tx) => addSamples(tx, companyId()));
   res.json({ ok: true, added });
 }));
 

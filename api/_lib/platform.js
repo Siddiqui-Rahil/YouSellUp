@@ -11,6 +11,8 @@ const bcrypt = require('bcryptjs');
 const { query, transaction } = require('./db');
 const { validateSlug, slugFromName, storeUrl, forgetCompany } = require('./tenant');
 const themes = require('./themes');
+const { SAMPLES, sampleRows, addSamples } = require('./samples');
+const { sql } = require('./db');
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MAX_STORES_PER_OWNER = 5;
@@ -199,6 +201,15 @@ function registerPlatform(app, { ah, authLimiter, lightLimiter, requireCsrf, ens
       step: o ? o.step : 5, template: o ? o.template : null, theme, data: o ? o.data : {}, completed: o ? !!o.completed_at : true,
       isHome: !!s.is_primary, homeUrl: homeUrl(req)
     });
+  }));
+
+  // Setup step 3: fill the new store with sample products (removable later in Admin → Products).
+  app.post('/api/platform/stores/:id/sample-products', requireOwner, requireCsrf, ah(async (req, res) => {
+    const s = await ownedStore(req, req.params.id);
+    if (!s) return res.status(404).json({ error: 'Store not found.' });
+    if ((await sampleRows(sql, s.id)).length) return res.json({ ok: true, added: 0, already: true });
+    const added = await transaction((tx) => addSamples(tx, s.id));
+    res.json({ ok: true, added });
   }));
 
   // The looks an owner can pick from while setting up a store (the same list as Admin → Themes).
