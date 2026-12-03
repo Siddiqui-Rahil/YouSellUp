@@ -1104,3 +1104,19 @@ html[data-theme="terra"] .circle-photo{border-color:#fbf7f1;}
 .admin-modal .btn-danger:disabled{opacity:.4; cursor:not-allowed;}
 .theme-danger-link{color:#ff8fb1 !important;}
 .theme-status .btn-danger{padding:6px 14px; font-size:.72rem;}
+
+/* ---------- Admin: delete-everything dialog ---------- */
+.admin-modal.wide{max-width:540px; max-height:92vh; overflow:auto;}
+.admin-modal input[type=password]{width:100%; padding:11px 12px; margin-top:6px; border:1px solid rgba(255,255,255,.18); background:#0a0911; color:#fff; font-size:.95rem; border-radius:6px;}
+.admin-modal input[type=password]:focus{outline:2px solid #ff8fb1; outline-offset:1px;}
+.admin-modal .admin-check{display:flex; align-items:center; gap:8px; margin:12px 0 0; font-size:.86rem; color:#cbc4df;}
+.admin-modal .auth-error{margin:12px 0 0;}
+.wipe-list{margin:8px 0 12px 20px; font-size:.9rem; color:#cbc4df; line-height:1.7;}
+.wipe-list strong{color:#fff;}
+.wipe-warn{background:rgba(255,200,90,.12); border:1px solid rgba(255,200,90,.45); color:#ffd27a; padding:8px 12px; border-radius:6px; font-size:.82rem; margin:6px 0;}
+.danger-zone{border-color:rgba(214,51,108,.55) !important;}
+.danger-zone h2{color:#ff8fb1;}
+.danger-zone .btn-danger{border-color:#d6336c; color:#ff8fb1;}
+.danger-zone .btn-danger:hover{background:#d6336c; color:#fff;}
+.admin-modal > p{margin:10px 0;}
+.admin-modal .site-label{margin-top:14px;}

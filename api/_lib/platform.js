@@ -34,7 +34,10 @@ function starterContent(name, email) {
   };
 }
 
-module.exports = function registerPlatform(app, { ah, authLimiter, lightLimiter, requireCsrf, ensureCsrfToken }) {
+module.exports = registerPlatform;
+module.exports.starterContent = starterContent;
+
+function registerPlatform(app, { ah, authLimiter, lightLimiter, requireCsrf, ensureCsrfToken }) {
   const onlyPlatform = (req, res, next) => (req.platformHost ? next() : res.status(404).json({ error: 'Not found.' }));
   app.use('/api/platform', onlyPlatform);
 

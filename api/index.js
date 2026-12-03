@@ -2030,6 +2030,109 @@ app.post('/api/admin/themes/reset', requireAdmin, requireCsrf, ah(async (req, re
   res.json(await themeState());
 }));
 
+// ---- Delete everything in the store (admin → Settings → Danger zone) ----
+// The most destructive thing in the product, so it has more guards than anything else:
+//   * a preview of exactly what would go (counts), so nobody confirms blind;
+//   * a backup download first (products, orders, customers as JSON);
+//   * the store's exact name AND the admin's own password, plus an explicit "I understand";
+//   * a refusal while a customer is part-way through paying;
+//   * one transaction, so it is all or nothing; and it only ever touches this store (company_id).
+// It removes the store's catalogue, stock, customers, orders, payments, homepage content and theme/delivery
+// settings. It keeps the store itself (name, address, domain), the admin logins and, unless asked, the
+// payment / delivery / email connections. Homepage text goes back to the starter wording.
+async function storeCounts() {
+  const cid = companyId();
+  const n = async (text) => Number((await query(text, [cid])).rows[0].n);
+  const [products, photos, categories, orders, paid, unfulfilled, refundNeeded, inProgress, customers] = await Promise.all([
+    n('SELECT count(*) AS n FROM products WHERE company_id = $1'),
+    n('SELECT count(*) AS n FROM product_images WHERE company_id = $1'),
+    n('SELECT count(*) AS n FROM categories WHERE company_id = $1'),
+    n('SELECT count(*) AS n FROM orders WHERE company_id = $1'),
+    n("SELECT count(*) AS n FROM orders WHERE company_id = $1 AND status = 'paid'"),
+    n("SELECT count(*) AS n FROM orders WHERE company_id = $1 AND status = 'paid' AND NOT fulfilled"),
+    n("SELECT count(*) AS n FROM orders WHERE company_id = $1 AND status = 'refund_needed'"),
+    n("SELECT count(*) AS n FROM orders WHERE company_id = $1 AND status = 'awaiting_payment'"),
+    n('SELECT count(*) AS n FROM users WHERE company_id = $1 AND NOT is_admin')
+  ]);
+  return { products, photos, categories, orders, paidOrders: paid, unshippedOrders: unfulfilled, refundNeeded, paymentsInProgress: inProgress, customers };
+}
+
+app.get('/api/admin/wipe-preview', requireAdmin, ah(async (req, res) => {
+  const counts = await storeCounts();
+  res.json({ storeName: currentCompany().name, counts, blocked: counts.paymentsInProgress > 0
+    ? `${counts.paymentsInProgress} customer payment${counts.paymentsInProgress === 1 ? ' is' : 's are'} in progress right now. Wait a few minutes (unpaid holds expire after ${PAYMENT_HOLD_MINUTES} minutes) and try again.` : null });
+}));
+
+// A copy of the store's data, to keep before deleting. Photos are not included (they are binary).
+app.get('/api/admin/export', requireAdmin, ah(async (req, res) => {
+  const cid = companyId();
+  const q = async (text) => (await query(text, [cid])).rows;
+  const [products, categories, orders, customers, content] = await Promise.all([
+    q(`SELECT p.sku, p.slug, p.product_name AS name, p.price, p.description, p.colour, p.size, p.product_group AS "group", p.active,
+              COALESCE(i.quantity, 0) AS stock,
+              COALESCE((SELECT json_agg(c.name ORDER BY c.sort_order) FROM product_categories pc JOIN categories c ON c.id = pc.category_id WHERE pc.product_id = p.id), '[]'::json) AS categories
+         FROM products p LEFT JOIN inventory i ON i.product_id = p.sku AND i.company_id = p.company_id
+        WHERE p.company_id = $1 ORDER BY p.sort_order NULLS LAST, p.id`),
+    q('SELECT name, slug, active FROM categories WHERE company_id = $1 ORDER BY sort_order, id'),
+    q(`SELECT o.id, o.status, o.total, o.shipping, o.items, o.address, o.phone, o.created_at, o.paid_at, o.razorpay_payment_id AS payment_id,
+              o.fulfilled, o.courier, o.tracking_number, COALESCE(u.name, o.guest_name) AS customer_name, COALESCE(o.guest_email, u.email) AS customer_email
+         FROM orders o LEFT JOIN users u ON u.id = o.user_id WHERE o.company_id = $1 ORDER BY o.id DESC LIMIT 20000`),
+    q('SELECT name, email, address, created_at FROM users WHERE company_id = $1 AND NOT is_admin ORDER BY id'),
+    q("SELECT key, value FROM site_content WHERE company_id = $1 AND value IS NOT NULL ORDER BY key")
+  ]);
+  const day = new Date().toISOString().slice(0, 10);
+  res.set({ 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': `attachment; filename="${currentCompany().slug}-backup-${day}.json"`, 'Cache-Control': 'no-store' });
+  res.send(JSON.stringify({
+    exportedAt: new Date().toISOString(), store: { name: currentCompany().name, slug: currentCompany().slug },
+    note: 'Product photos are not included in this file.',
+    products, categories, customers, homepageText: Object.fromEntries(content.map((r) => [r.key, r.value])),
+    orders: orders.map((o) => ({ ...o, items: (() => { try { return JSON.parse(o.items); } catch { return o.items; } })() }))
+  }, null, 2));
+}));
+
+app.post('/api/admin/wipe', authLimiter, requireAdmin, requireCsrf, ah(async (req, res) => {
+  const b = req.body || {};
+  const company = currentCompany();
+  if (b.understand !== true) return bad(res, 'Please tick the box to confirm you understand this cannot be undone.');
+  if (typeof b.storeName !== 'string' || b.storeName.trim() !== company.name) return bad(res, `Type the store name exactly as it is written (${company.name}).`);
+  if (typeof b.password !== 'string' || !b.password) return bad(res, 'Enter your admin password to confirm.');
+  const user = (await query('SELECT password_hash FROM users WHERE id = $1 AND company_id = $2', [req.session.userId, companyId()])).rows[0];
+  if (!user || !(await bcrypt.compare(b.password, user.password_hash))) return res.status(403).json({ error: 'That password is not correct.' });
+
+  const before = await storeCounts();
+  if (before.paymentsInProgress > 0) return res.status(409).json({ error: `${before.paymentsInProgress} customer payment(s) are in progress. Wait a few minutes and try again.` });
+
+  const disconnect = b.disconnect === true;
+  const cid = companyId();
+  await transaction(async (tx) => {
+    // children before parents: payments → orders → customers; the catalogue; logs and requests; content and settings
+    await tx`DELETE FROM payments WHERE company_id = ${cid}`;
+    await tx`DELETE FROM orders WHERE company_id = ${cid}`;
+    await tx`DELETE FROM users WHERE company_id = ${cid} AND NOT is_admin`;
+    await tx`UPDATE users SET cart = '[]' WHERE company_id = ${cid}`;
+    await tx`DELETE FROM product_images WHERE company_id = ${cid}`;
+    await tx`DELETE FROM product_categories WHERE company_id = ${cid}`;
+    await tx`DELETE FROM products WHERE company_id = ${cid}`;
+    await tx`DELETE FROM categories WHERE company_id = ${cid}`;
+    await tx`DELETE FROM inventory WHERE company_id = ${cid}`;
+    await tx`DELETE FROM inventory_log WHERE company_id = ${cid}`;
+    await tx`DELETE FROM price_log WHERE company_id = ${cid}`;
+    await tx`DELETE FROM notify_requests WHERE company_id = ${cid}`;
+    await tx`DELETE FROM auth_attempts WHERE company_id = ${cid}`;
+    await tx`DELETE FROM site_content WHERE company_id = ${cid}`;
+    // exact keys, never a pattern: the theme, the delivery charges, and (only if asked) the saved connections
+    await tx`DELETE FROM settings WHERE company_id = ${cid} AND key = ANY(${['theme_published', 'theme_draft', 'theme_previous', 'ship_default', 'ship_reduced']})`;
+    if (disconnect) await tx`DELETE FROM settings WHERE company_id = ${cid} AND key = ANY(${Object.keys(CONFIG_FIELDS).map((k) => 'cfg_' + k)})`;
+    // the homepage goes back to the starter wording, like a brand-new store
+    for (const [key, value] of Object.entries(registerPlatform.starterContent(company.name, req.admin.email))) {
+      await tx`INSERT INTO site_content (company_id, key, value) VALUES (${cid}, ${key}, ${value})`;
+    }
+  });
+  forgetCompany();
+  console.log(`STORE WIPED: company ${cid} (${company.slug}) by ${req.admin.email}`, JSON.stringify(before));
+  res.json({ ok: true, removed: before, disconnected: disconnect });
+}));
+
 // ---- "Get your store live" checklist (admin → Get started) ----
 app.get('/api/admin/setup', requireAdmin, ah(async (req, res) => {
   const cid = companyId();

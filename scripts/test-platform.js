@@ -294,13 +294,93 @@ const server = http.createServer(app).listen(0, async () => {
     const results = await Promise.all(Array.from({ length: 80 }, (_, i) => { const h = hosts[i % 2]; return mk(h).call('GET', '/api/catalog').then((x) => ({ h, x })); }));
     ok(results.every(({ h, x }) => x.status === 200 && x.json.products.length === 1 && x.json.products[0].price === want[h]), '80 interleaved requests each returned the right store');
 
+    section('Delete everything in a store');
+    const SW = 'tw' + run;
+    r = await pa.call('POST', '/api/platform/stores', { name: 'Wipe Me', slug: SW }); ok(r.status === 200, 'a dedicated store is created for the destructive checks');
+    const idW = r.json.store.id;
+    const W = mk(`${SW}.ys.test`); await W.call('POST', '/api/login', { email: mailA, password: 'password-A1' });
+    const pngW = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(40)]).toString('base64');
+    r = await W.call('POST', '/api/admin/products', { name: 'Thing One', price: 50, quantity: 4 }); const pidW = r.json.product.id;
+    await W.call('POST', '/api/admin/products', { name: 'Thing Two', price: 60, quantity: 2 });
+    await W.call('POST', '/api/admin/categories', { name: 'Stuff' });
+    await W.call('POST', `/api/admin/products/${pidW}/images`, { data: pngW });
+    await W.call('PUT', '/api/admin/site-content', { values: { hero_title: 'My custom hero', brand_color: '#112233' } });
+    await W.call('PUT', '/api/admin/shipping', { reduced: 7, standard: 9 });
+    await W.call('POST', '/api/admin/themes/publish', { id: 'neon', settings: {} });
+    await W.call('PUT', '/api/admin/settings', { config: { razorpay_key_id: 'rzp_test_WIPE', razorpay_key_secret: 'SECRET-WIPE' } });
+    const WC = mk(`${SW}.ys.test`); await WC.call('POST', '/api/signup', { name: 'Wendy', email: 'wendy@test.dev', password: 'password-W1', confirmPassword: 'password-W1' });
+    const uidW = (await query('SELECT id FROM users WHERE company_id = $1 AND email = $2', [idW, 'wendy@test.dev'])).rows[0].id;
+    const insOrder = async (status, tag) => (await query(
+      `INSERT INTO orders (company_id, user_id, items, total, shipping, address, status, phone, razorpay_order_id, razorpay_payment_id, paid_at)
+       VALUES ($1, $2, '[]', 110, 0, 'Somewhere', $3, '9876543210', $4, $5, now()) RETURNING id`, [idW, uidW, status, 'order_' + tag + run, 'pay_' + tag + run])).rows[0].id;
+    const paidOrder = await insOrder('paid', 'w1');
+    await query('INSERT INTO payments (company_id, order_id, razorpay_order_id, razorpay_payment_id, amount, status, source) VALUES ($1, $2, $3, $4, 110, $5, $6)', [idW, paidOrder, 'order_w1' + run, 'pay_w1' + run, 'captured', 'test']);
+    const countOf = async (table, where = '') => (await query(`SELECT count(*)::int AS n FROM ${table} WHERE company_id = $1 ${where}`, [idW])).rows[0].n;
+    const elsewhere = async () => (await query(`SELECT (SELECT count(*) FROM products WHERE company_id <> $1)::int AS p, (SELECT count(*) FROM categories WHERE company_id <> $1)::int AS c,
+      (SELECT count(*) FROM users WHERE company_id <> $1)::int AS u, (SELECT count(*) FROM site_content WHERE company_id <> $1)::int AS s, (SELECT count(*) FROM settings WHERE company_id <> $1)::int AS t`, [idW])).rows[0];
+    const elsewhereBefore = await elsewhere();
+    ok(await countOf('products') === 2 && await countOf('product_images') === 1 && await countOf('orders') === 1 && await countOf('payments') === 1, 'the store has products, a photo, an order and a payment to lose');
+
+    r = await W.call('GET', '/api/admin/wipe-preview');
+    ok(r.status === 200 && r.json.storeName === 'Wipe Me' && r.json.counts.products === 2 && r.json.counts.photos === 1 && r.json.counts.categories === 1 && r.json.counts.customers === 1 && r.json.counts.orders === 1 && r.json.counts.unshippedOrders === 1 && r.json.counts.paymentsInProgress === 0 && r.json.blocked === null, 'the preview shows exactly what would be deleted');
+    r = await pubA.call('GET', '/api/admin/wipe-preview'); ok(r.status === 401, 'the preview needs a login');
+    r = await W.call('GET', '/api/admin/export');
+    ok(r.status === 200 && /attachment/.test(r.headers['content-disposition'] || '') && r.json.store.slug === SW && r.json.products.length === 2 && r.json.orders.length === 1 && r.json.customers.length === 1 && !JSON.stringify(r.json).includes('password'), 'the backup download has the products, orders and customers, and no password hashes');
+    r = await pubA.call('GET', '/api/admin/export'); ok(r.status === 401, 'the backup needs a login');
+    r = await WC.call('GET', '/api/admin/export'); ok(r.status === 403, 'a customer cannot download the backup');
+
+    const GOOD = { storeName: 'Wipe Me', password: 'password-A1', understand: true };
+    for (const [label, body, status] of [
+      ['nothing', {}, 400], ['no "I understand"', { ...GOOD, understand: false }, 400], ['"I understand" as text', { ...GOOD, understand: 'yes' }, 400],
+      ['the wrong store name', { ...GOOD, storeName: 'wipe me' }, 400], ['a near-miss store name', { ...GOOD, storeName: 'Wipe' }, 400],
+      ['no password', { ...GOOD, password: '' }, 400], ['the wrong password', { ...GOOD, password: 'password-A2' }, 403], ['the word "delete" instead of the name', { ...GOOD, storeName: 'delete' }, 400]
+    ]) { r = await W.call('POST', '/api/admin/wipe', body); ok(r.status === status, `wipe refused with ${label} (${r.status})`); }
+    const wrongW = mk(`${SW}.ys.test`); await wrongW.call('POST', '/api/login', { email: mailA, password: 'password-A1' }); wrongW.setCsrf('wrong');
+    r = await wrongW.call('POST', '/api/admin/wipe', GOOD); ok(r.status === 403, 'wipe needs a CSRF token even with everything else right');
+    r = await mk(`${SW}.ys.test`).call('POST', '/api/admin/wipe', GOOD); ok(r.status === 401, 'wipe needs a login');
+    r = await WC.call('POST', '/api/admin/wipe', GOOD); ok(r.status === 403, 'a customer cannot wipe the store');
+    // (a throwaway login on store A: replaying a cookie on another store invalidates that session, so don't use A's own)
+    const throwaway = mk(`${SA}.ys.test`); await throwaway.call('POST', '/api/login', { email: mailA, password: 'password-A1' });
+    const crossA = mk(`${SW}.ys.test`); crossA.setCookie(throwaway.getCookie());
+    r = await crossA.call('POST', '/api/admin/wipe', GOOD); ok(r.status === 401, "another store's admin cookie cannot wipe this store");
+    ok(await countOf('products') === 2 && await countOf('orders') === 1 && await countOf('users', 'AND NOT is_admin') === 1, 'nothing was deleted by any of the refused attempts');
+
+    const inFlight = await insOrder('awaiting_payment', 'w2');
+    r = await W.call('GET', '/api/admin/wipe-preview'); ok(r.json.counts.paymentsInProgress === 1 && /in progress/.test(r.json.blocked || ''), 'the preview warns that a payment is in progress');
+    r = await W.call('POST', '/api/admin/wipe', GOOD); ok(r.status === 409 && await countOf('products') === 2, 'wipe is refused while a customer is part-way through paying, and nothing is deleted');
+    await query('DELETE FROM orders WHERE id = $1', [inFlight]);
+
+    r = await W.call('POST', '/api/admin/wipe', GOOD);
+    ok(r.status === 200 && r.json.removed.products === 2 && r.json.removed.orders === 1 && r.json.disconnected === false, 'with everything right, the wipe succeeds and reports what it removed');
+    ok(await countOf('products') === 0 && await countOf('product_images') === 0 && await countOf('product_categories') === 0 && await countOf('categories') === 0 && await countOf('inventory') === 0 && await countOf('inventory_log') === 0
+      && await countOf('price_log') === 0 && await countOf('orders') === 0 && await countOf('payments') === 0 && await countOf('users', 'AND NOT is_admin') === 0, 'products, photos, categories, stock, logs, orders, payments and customers are gone');
+    ok(await countOf('users', 'AND is_admin') === 1, 'the admin login is kept');
+    ok((await query('SELECT 1 FROM companies WHERE id = $1 AND slug = $2', [idW, SW])).rows.length === 1 && (await query('SELECT 1 FROM onboarding_state WHERE company_id = $1', [idW])).rows.length === 1, 'the store itself (name, address, setup record) is kept');
+    ok((await countOf('settings', "AND key IN ('theme_published', 'ship_default', 'ship_reduced')")) === 0, 'the theme and delivery charges are gone');
+    ok((await countOf('settings', "AND key = 'cfg_razorpay_key_id'")) === 1, 'the payment connection is kept by default');
+    r = await W.call('GET', '/api/site-content'); ok(r.json.texts.hero_title === 'Welcome to Wipe Me' && !r.json.texts.brand_color, 'the homepage text is back to the starter wording and the custom colour is gone');
+    r = await W.call('GET', '/api/store'); ok(r.json.theme.id === 'aurora' && r.json.store.color === null, 'the storefront is back to the original look');
+    r = await W.call('GET', '/api/catalog'); ok(r.status === 200 && r.json.products.length === 0, 'the empty store still serves its shop');
+    r = await W.call('GET', '/api/admin/products'); ok(r.status === 200 && r.json.products.length === 0, 'the owner is still logged in and can start again');
+    r = await W.call('POST', '/api/admin/products', { name: 'Fresh Start', price: 10, quantity: 1 }); ok(r.status === 200 && r.json.product.sku === 'SKU-001', 'new products start numbering from SKU-001 again');
+    r = await mk(`${SW}.ys.test`).call('POST', '/api/login', { email: 'wendy@test.dev', password: 'password-W1' }); ok(r.status === 401, 'deleted customers can no longer log in');
+    r = await WC.call('GET', '/api/me'); ok(r.status === 401, "a deleted customer's open session stops working");
+    const after = await elsewhere();
+    ok(JSON.stringify(after) === JSON.stringify(elsewhereBefore), 'no other store lost or gained a single row (products, categories, customers, content, settings)');
+    r = await A.call('GET', '/api/admin/products'); ok(r.json.products.length === 1, "store A still has its product");
+    r = await B.call('GET', '/api/admin/products'); ok(r.json.products.length === 1, "store B still has its product");
+
+    r = await W.call('POST', '/api/admin/wipe', { ...GOOD, disconnect: true }); ok(r.status === 200 && r.json.disconnected === true, 'a second wipe on an empty store works, this time also disconnecting accounts');
+    ok((await countOf('settings', "AND key LIKE 'cfg%'")) === 0, 'the saved payment connection is removed when asked');
+    r = await W.call('GET', '/api/admin/settings'); ok(r.json.fields.razorpay_key_id.set === false, 'the admin shows payments as not connected');
+
     console.log(`\nAll ${checks} checks passed.`);
   } catch (e) {
     console.error('\n' + (e.stack || e.message)); process.exitCode = 1;
   }
   // Remove everything the test created (all tables cascade from the company).
   try {
-    await query("DELETE FROM companies WHERE slug = ANY($1)", [[SA, SB, 'tg' + run]]);
+    await query("DELETE FROM companies WHERE slug = ANY($1)", [[SA, SB, 'tg' + run, 'tw' + run]]);
     await query('DELETE FROM platform_owners WHERE email = ANY($1)', [[mailA, mailB]]);
   } catch (e) { console.error('Cleanup failed:', e.message); }
   server.close();

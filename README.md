@@ -21,6 +21,17 @@ Each store chooses a storefront theme in **Admin → Themes**: a gallery (search
 - Because the preview is an iframe, pages may be framed by their **own origin** (`X-Frame-Options: SAMEORIGIN`); no other site can frame them.
 - To add a theme: add an entry to `THEMES` in `api/_lib/themes.js` and a `html[data-theme="id"]{…}` block in the THEMES section of `css/style.css`.
 
+## Delete everything in a store
+**Admin → Settings → Danger zone → "Delete everything in my store…"** empties a store and starts it again from scratch. It is irreversible, so it has the strongest confirmation in the product:
+
+- a dialog with **live counts** of what will be deleted, and a **backup download** (`GET /api/admin/export`: products, orders and customers as JSON, no password hashes, no photos);
+- the owner must type the store's **exact name**, enter their **admin password**, and tick **"I understand this cannot be undone"**. The server (`POST /api/admin/wipe`) enforces all three, plus CSRF, a login, and the rate limit used for logins (so the password can't be brute-forced through it);
+- it is **refused while a customer is part-way through paying** (an unpaid hold lasts 5 minutes), and runs as **one transaction** (all or nothing) scoped to that store's `company_id`.
+
+**Deleted:** products, photos, categories, stock and the price/stock logs, customers and carts, orders and payments, homepage text and images, logo, accent colour, theme, delivery charges, "notify me" sign-ups. The homepage returns to the starter wording and SKUs restart at `SKU-001`.
+**Kept:** the store itself (name, address, domain, setup record), the admin logins, and, unless the owner ticks "also disconnect", the payment / delivery / email connections.
+For only the look, use **Themes → Reset to original look** (type `delete`); it leaves everything else alone.
+
 ## How tenancy works
 | Address | What it is |
 |---|---|

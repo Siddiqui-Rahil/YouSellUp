@@ -1224,6 +1224,75 @@
     panel.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => { tab = b.dataset.go; renderTab(); window.scrollTo(0, 0); }));
   }
 
+  // ---------- Danger zone: delete everything in the store ----------
+  // The strongest confirmation in the admin. It shows what will go (live counts), offers a backup, and only
+  // enables the red button once the exact store name and the admin's password are entered and the "I understand"
+  // box is ticked. The server checks all of it again.
+  async function wipeStoreDialog() {
+    let pv;
+    try { pv = await api('GET', '/api/admin/wipe-preview'); } catch (err) { return fail(err); }
+    const c = pv.counts;
+    const li = (n, one, many) => `<li><strong>${n}</strong> ${n === 1 ? one : many}</li>`;
+    const overlay = document.createElement('div');
+    overlay.className = 'admin-modal-overlay';
+    overlay.innerHTML = `
+      <div class="admin-modal wide" role="dialog" aria-modal="true" aria-labelledby="wzTitle">
+        <h2 id="wzTitle">Delete everything in ${esc(pv.storeName)}?</h2>
+        <p class="admin-muted">This <strong>cannot be undone</strong>. It permanently deletes:</p>
+        <ul class="wipe-list">
+          ${li(c.products, 'product', 'products')}${li(c.photos, 'product photo', 'product photos')}${li(c.categories, 'category', 'categories')}
+          ${li(c.customers, 'customer account', 'customer accounts')}${li(c.orders, 'order (with its payment record)', 'orders (with their payment records)')}
+          <li>your homepage text and images, logo, accent colour, theme and delivery charges</li>
+        </ul>
+        ${c.unshippedOrders ? `<p class="wipe-warn"><strong>${c.unshippedOrders}</strong> paid order${c.unshippedOrders === 1 ? ' has' : 's have'} not been shipped yet.</p>` : ''}
+        ${c.refundNeeded ? `<p class="wipe-warn"><strong>${c.refundNeeded}</strong> order${c.refundNeeded === 1 ? ' is' : 's are'} marked “refund needed”.</p>` : ''}
+        <p class="admin-muted">Kept: the store and its address, your admin login and (unless you tick the box below) your payment, delivery and email connections. The homepage goes back to the starter wording.</p>
+        ${pv.blocked ? `<p class="auth-error show">${esc(pv.blocked)}</p>` : ''}
+        <p><a class="btn-small btn-ghost" href="/api/admin/export" download style="text-decoration:none;display:inline-block;">Download a backup first (JSON)</a>
+           <span class="admin-muted"> Products, orders and customers. Photos are not included.</span></p>
+        <label class="site-label" for="wzName">Type the store name <strong>${esc(pv.storeName)}</strong></label>
+        <input type="text" id="wzName" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${esc(pv.storeName)}">
+        <label class="site-label" for="wzPass" style="margin-top:12px;">Your admin password</label>
+        <input type="password" id="wzPass" autocomplete="current-password">
+        <label class="admin-check"><input type="checkbox" id="wzDisc"> Also disconnect my payment, delivery and email accounts</label>
+        <label class="admin-check"><input type="checkbox" id="wzOk"> I understand this cannot be undone</label>
+        <p class="auth-error" id="wzErr" role="alert"></p>
+        <div class="admin-modal-actions">
+          <button type="button" class="btn-small btn-ghost" id="wzCancel">Cancel</button>
+          <button type="button" class="btn-small btn-danger" id="wzGo" disabled>Delete everything</button>
+        </div>
+      </div>`;
+    document.body.appendChild(overlay);
+    const name = overlay.querySelector('#wzName'), pass = overlay.querySelector('#wzPass'), ok = overlay.querySelector('#wzOk');
+    const disc = overlay.querySelector('#wzDisc'), go = overlay.querySelector('#wzGo'), err = overlay.querySelector('#wzErr');
+    const close = () => { document.removeEventListener('keydown', onKey); overlay.remove(); };
+    const onKey = (e) => { if (e.key === 'Escape') close(); };
+    document.addEventListener('keydown', onKey);
+    const check = () => { go.disabled = !(name.value.trim() === pv.storeName && pass.value && ok.checked && !pv.blocked); err.classList.remove('show'); };
+    [name, pass, ok].forEach((el) => el.addEventListener('input', check));
+    ok.addEventListener('change', check);
+    overlay.querySelector('#wzCancel').addEventListener('click', close);
+    overlay.addEventListener('mousedown', (e) => { if (e.target === overlay) close(); });
+    go.addEventListener('click', async () => {
+      if (go.disabled) return;
+      go.disabled = true;
+      try {
+        await api('POST', '/api/admin/wipe', { storeName: name.value.trim(), password: pass.value, understand: true, disconnect: disc.checked });
+        close();
+        toast('Everything has been deleted. Your store is empty and ready to start again.');
+        products = []; categories = [];
+        await loadProducts();
+        tab = 'setup';
+        renderShell();
+      } catch (e) {
+        err.textContent = e.message; err.classList.add('show');
+        pass.value = ''; pass.focus();
+        go.disabled = true;
+      }
+    });
+    name.focus();
+  }
+
   // ---------- Settings: store name, domain and this store's own accounts ----------
   // Each store connects its own Razorpay (payments), and optionally Delhivery
   // (PIN-code delivery check) and an SMTP account (order emails). Secret values are
@@ -1273,7 +1342,13 @@
         ${field('smtp_pass', 'SMTP password')}
         ${field('email_from', 'Send from', { placeholder: 'Your Store <you@yourdomain.com>' })}
       </div>
-      <button type="button" class="btn-small" id="setSave">Save settings</button>`;
+      <button type="button" class="btn-small" id="setSave">Save settings</button>
+      <div class="admin-card danger-zone" style="margin-top:34px;">
+        <h2>Danger zone</h2>
+        <p class="admin-muted">To change only how your store <em>looks</em>, use <strong>Themes \u2192 Reset to original look</strong>. The button below deletes your products, photos, categories, customers, orders and homepage content and starts the store again from empty. It asks for a backup, your store\u2019s name and your password.</p>
+        <button type="button" class="btn-small btn-danger" id="dzWipe">Delete everything in my store\u2026</button>
+      </div>`;
+    $('#dzWipe').addEventListener('click', wipeStoreDialog);
     const clear = new Set();
     panel.querySelectorAll('[data-clear]').forEach((b) => b.addEventListener('click', () => {
       clear.add(b.dataset.clear);
