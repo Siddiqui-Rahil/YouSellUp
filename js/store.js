@@ -7,7 +7,7 @@
 // Pages that build text from JavaScript can `await window.ffStorePromise`.
 (function () {
   const PLACEHOLDER = 'YouSellUp';
-  const onPlatformPage = /^\/platform(\.html)?$/.test(location.pathname);
+  const onPlatformPage = /^\/(platform|setup)(\.html)?$/.test(location.pathname);
   window.ffStoreName = '';
 
   // scroll effects (cosmetic; the pages work without them)

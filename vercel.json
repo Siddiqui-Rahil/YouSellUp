@@ -3,6 +3,7 @@
     { "source": "/api/:path*", "destination": "/api" },
     { "source": "/admin", "destination": "/admin.html" },
     { "source": "/platform", "destination": "/platform.html" },
+    { "source": "/setup", "destination": "/setup.html" },
     { "source": "/s/:slug", "destination": "/api" },
     { "source": "/s/:slug/:rest*", "destination": "/api" },
     { "source": "/products/:slug", "destination": "/product.html" }

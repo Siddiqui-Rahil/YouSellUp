@@ -9,7 +9,7 @@
 // creates carries that company's id.
 const bcrypt = require('bcryptjs');
 const { query, transaction } = require('./db');
-const { validateSlug, slugFromName, storeUrl } = require('./tenant');
+const { validateSlug, slugFromName, storeUrl, forgetCompany } = require('./tenant');
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MAX_STORES_PER_OWNER = 5;
@@ -42,8 +42,23 @@ module.exports = function registerPlatform(app, { ah, authLimiter, lightLimiter,
   const publicOwner = (o) => ({ id: o.id, name: o.name, email: o.email });
 
   async function storesOf(req, ownerId) {
-    const { rows } = await query('SELECT id, slug, name, status, created_at FROM companies WHERE owner_id = $1 ORDER BY id', [ownerId]);
-    return rows.map((c) => ({ id: c.id, slug: c.slug, name: c.name, status: c.status, url: storeUrl(req, c.slug), adminUrl: storeUrl(req, c.slug) + '/admin' }));
+    const { rows } = await query(
+      `SELECT c.id, c.slug, c.name, c.status, c.created_at, o.step, o.completed_at AS setup_done
+         FROM companies c LEFT JOIN onboarding_state o ON o.company_id = c.id
+        WHERE c.owner_id = $1 ORDER BY c.id`, [ownerId]);
+    return rows.map((c) => ({
+      id: c.id, slug: c.slug, name: c.name, status: c.status, url: storeUrl(req, c.slug), adminUrl: storeUrl(req, c.slug) + '/admin',
+      // a store created before the wizard existed has no onboarding row: nothing left to set up
+      setupInProgress: c.step != null && !c.setup_done, setupStep: c.step || null
+    }));
+  }
+
+  // A store this owner owns, or null. Every wizard endpoint goes through this, so an owner
+  // can never read or change someone else's store by guessing its id.
+  async function ownedStore(req, rawId) {
+    const id = parseInt(rawId, 10);
+    if (Number.isNaN(id) || !req.session.ownerId) return null;
+    return (await query('SELECT id, slug, name, status, owner_id, published_at FROM companies WHERE id = $1 AND owner_id = $2', [id, req.session.ownerId])).rows[0] || null;
   }
 
   async function startOwnerSession(req, ownerId) {
@@ -104,7 +119,7 @@ module.exports = function registerPlatform(app, { ah, authLimiter, lightLimiter,
     if (!req.session.ownerId) return res.status(401).json({ owner: null });
     const owner = (await query('SELECT id, name, email FROM platform_owners WHERE id = $1', [req.session.ownerId])).rows[0];
     if (!owner) return res.status(401).json({ owner: null });
-    res.json({ owner: publicOwner(owner), stores: await storesOf(req, owner.id), csrfToken: ensureCsrfToken(req) });
+    res.json({ owner: publicOwner(owner), stores: await storesOf(req, owner.id), urlTemplate: storeUrl(req, '{slug}'), csrfToken: ensureCsrfToken(req) });
   }));
 
   // Is this store address free? (Used while typing the address.)
@@ -129,6 +144,7 @@ module.exports = function registerPlatform(app, { ah, authLimiter, lightLimiter,
     const count = (await query('SELECT count(*)::int AS n FROM companies WHERE owner_id = $1', [owner.id])).rows[0].n;
     if (count >= MAX_STORES_PER_OWNER) return res.status(400).json({ error: `You can create up to ${MAX_STORES_PER_OWNER} stores.` });
 
+    let created = null;
     try {
       await transaction(async (tx) => {
         const company = (await tx`INSERT INTO companies (slug, name, owner_id) VALUES (${slug}, ${name}, ${owner.id}) RETURNING id`).rows[0];
@@ -137,11 +153,86 @@ module.exports = function registerPlatform(app, { ah, authLimiter, lightLimiter,
         for (const [key, value] of Object.entries(starterContent(name, owner.email))) {
           await tx`INSERT INTO site_content (company_id, key, value) VALUES (${company.id}, ${key}, ${value})`;
         }
+        // The wizard starts at step 2: creating the store was step 1.
+        await tx`INSERT INTO onboarding_state (company_id, step) VALUES (${company.id}, 2)`;
+        created = company.id;
       });
     } catch (err) {
       if (err.code === '23505') return res.status(409).json({ error: 'That store address is already taken.' });
       throw err;
     }
-    res.json({ store: { slug, name, url: storeUrl(req, slug), adminUrl: storeUrl(req, slug) + '/admin' }, stores: await storesOf(req, owner.id) });
+    res.json({ store: { id: created, slug, name, url: storeUrl(req, slug), adminUrl: storeUrl(req, slug) + '/admin' }, stores: await storesOf(req, owner.id) });
+  }));
+
+  // ---------- setup wizard (runs on the platform address, as the owner) ----------
+  app.get('/api/platform/stores/:id/onboarding', requireOwner, ah(async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const s = await ownedStore(req, req.params.id);
+    if (!s) return res.status(404).json({ error: 'Store not found.' });
+    const o = (await query('SELECT step, template, data, completed_at FROM onboarding_state WHERE company_id = $1', [s.id])).rows[0];
+    const url = storeUrl(req, s.slug);
+    res.json({
+      store: { id: s.id, slug: s.slug, name: s.name, url, adminUrl: url + '/admin' },
+      step: o ? o.step : 5, template: o ? o.template : null, data: o ? o.data : {}, completed: o ? !!o.completed_at : true
+    });
+  }));
+
+  // Save progress: { step?: 1-5, template?: string|null, data?: {small object}, complete?: true }
+  app.put('/api/platform/stores/:id/onboarding', requireOwner, requireCsrf, ah(async (req, res) => {
+    const s = await ownedStore(req, req.params.id);
+    if (!s) return res.status(404).json({ error: 'Store not found.' });
+    const b = req.body || {};
+    const sets = [], vals = [s.id];
+    const add = (col, val) => { vals.push(val); sets.push(`${col} = $${vals.length}`); };
+    if (b.step !== undefined) {
+      if (!Number.isInteger(b.step) || b.step < 1 || b.step > 5) return res.status(400).json({ error: 'Invalid step.' });
+      add('step', b.step);
+    }
+    if (b.template !== undefined) {
+      if (b.template !== null && !(typeof b.template === 'string' && /^[a-z0-9-]{1,40}$/.test(b.template))) return res.status(400).json({ error: 'Invalid template.' });
+      add('template', b.template);
+    }
+    if (b.data !== undefined) {
+      if (!b.data || typeof b.data !== 'object' || Array.isArray(b.data) || JSON.stringify(b.data).length > 4000) return res.status(400).json({ error: 'Invalid setup data.' });
+      // merged into what is already saved, so each step only sends its own bits
+      vals.push(JSON.stringify(b.data)); sets.push(`data = data || $${vals.length}::jsonb`);
+    }
+    if (b.complete === true) { sets.push('completed_at = COALESCE(completed_at, now())'); add('step', 5); }
+    if (!sets.length) return res.status(400).json({ error: 'Nothing to save.' });
+    const { rows } = await query(`UPDATE onboarding_state SET ${sets.join(', ')}, updated_at = now() WHERE company_id = $1 RETURNING step, template, data, completed_at`, vals);
+    if (!rows[0]) return res.status(404).json({ error: 'This store has no setup in progress.' });
+    res.json({ step: rows[0].step, template: rows[0].template, data: rows[0].data, completed: !!rows[0].completed_at });
+  }));
+
+  // Step 1 can be revisited: rename the store, or change its address while setup is still in progress
+  // (once setup is done the address is public and stays put).
+  app.put('/api/platform/stores/:id', requireOwner, requireCsrf, ah(async (req, res) => {
+    const s = await ownedStore(req, req.params.id);
+    if (!s) return res.status(404).json({ error: 'Store not found.' });
+    const b = req.body || {};
+    const sets = [], vals = [s.id];
+    if (b.name !== undefined) {
+      const name = typeof b.name === 'string' ? b.name.trim() : '';
+      if (name.length < 2 || name.length > 60) return res.status(400).json({ error: 'Please enter a store name (2–60 characters).' });
+      vals.push(name); sets.push(`name = $${vals.length}`);
+    }
+    if (b.slug !== undefined && b.slug !== s.slug) {
+      const slug = String(b.slug).toLowerCase().trim();
+      const problem = validateSlug(slug);
+      if (problem) return res.status(400).json({ error: problem });
+      const setup = (await query('SELECT completed_at FROM onboarding_state WHERE company_id = $1', [s.id])).rows[0];
+      if (!setup || setup.completed_at || s.published_at) return res.status(400).json({ error: 'The address can only be changed while the store is being set up.' });
+      vals.push(slug); sets.push(`slug = $${vals.length}`);
+    }
+    if (!sets.length) return res.json({ ok: true, unchanged: true });
+    try {
+      await query(`UPDATE companies SET ${sets.join(', ')} WHERE id = $1`, vals);
+    } catch (err) {
+      if (err.code === '23505') return res.status(409).json({ error: 'That store address is already taken.' });
+      throw err;
+    }
+    forgetCompany();
+    const row = (await query('SELECT slug, name FROM companies WHERE id = $1', [s.id])).rows[0];
+    res.json({ ok: true, store: { id: s.id, slug: row.slug, name: row.name, url: storeUrl(req, row.slug), adminUrl: storeUrl(req, row.slug) + '/admin' } });
   }));
 };

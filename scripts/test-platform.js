@@ -51,7 +51,7 @@ function client(hostName) {
     if (data) req.write(data);
     req.end();
   });
-  return { call, setCookie, getCookie: () => cookie };
+  return { call, setCookie, getCookie: () => cookie, setCsrf: (v) => { csrf = v; } };
 }
 
 const server = http.createServer(app).listen(0, async () => {
@@ -70,6 +70,57 @@ const server = http.createServer(app).listen(0, async () => {
     await pb.call('POST', '/api/platform/signup', { name: 'Bob', email: mailB, password: 'password-B1', confirmPassword: 'password-B1' });
     r = await pb.call('POST', '/api/platform/stores', { name: 'Beta Shop', slug: SB }); ok(r.status === 200, 'owner B creates a store');
     r = await pb.call('GET', '/api/platform/me'); ok(r.json.stores.length === 1 && r.json.stores[0].slug === SB, 'owner B only sees their own stores');
+
+    section('Schema invariants');
+    // Every table that is not platform-level must carry a NOT NULL company_id with a foreign key to companies.
+    // This catches a future table that someone forgets to scope.
+    const PLATFORM_LEVEL = ['sessions', 'companies', 'platform_owners', 'owner_tokens'];
+    const tables = (await query("SELECT tablename FROM pg_tables WHERE schemaname = 'public'")).rows.map((x) => x.tablename);
+    const unscoped = [];
+    for (const t of tables.filter((x) => !PLATFORM_LEVEL.includes(x))) {
+      const col = (await query("SELECT is_nullable FROM information_schema.columns WHERE table_name = $1 AND column_name = 'company_id'", [t])).rows[0];
+      const fk = (await query("SELECT 1 FROM pg_constraint WHERE conrelid = $1::regclass AND contype = 'f' AND confrelid = 'companies'::regclass", [t])).rows[0];
+      if (!col || col.is_nullable !== 'NO' || !fk) unscoped.push(t);
+    }
+    ok(unscoped.length === 0, 'every store table has company_id NOT NULL + foreign key' + (unscoped.length ? ' — MISSING: ' + unscoped.join(', ') : ` (${tables.length - PLATFORM_LEVEL.length} tables)`));
+    const rls = (await query("SELECT count(*)::int AS n FROM pg_tables WHERE schemaname = 'public' AND NOT rowsecurity")).rows[0].n;
+    ok(rls === 0, 'row-level security is on for every table');
+    const newCols = (await query(`SELECT table_name || '.' || column_name AS c FROM information_schema.columns WHERE
+        (table_name = 'products' AND column_name = 'is_sample') OR (table_name = 'companies' AND column_name IN ('published_at', 'domain_status')) OR
+        (table_name = 'platform_owners' AND column_name = 'email_verified_at') OR
+        (table_name = 'orders' AND column_name IN ('payment_mode', 'source', 'utm_source', 'utm_medium', 'utm_campaign'))`)).rows.length;
+    ok(newCols === 9, 'iteration-1 columns exist (is_sample, published_at, domain_status, email_verified_at, order source/UTM/payment_mode)');
+
+    section('Setup wizard');
+    const idA = (await query('SELECT id FROM companies WHERE slug = $1', [SA])).rows[0].id;
+    const idB = (await query('SELECT id FROM companies WHERE slug = $1', [SB])).rows[0].id;
+    r = await pa.call('GET', `/api/platform/stores/${idA}/onboarding`); ok(r.status === 200 && r.json.step === 2 && r.json.completed === false && r.json.store.slug === SA, 'a new store starts the wizard at step 2');
+    r = await pa.call('GET', '/api/platform/me'); ok(r.json.stores.find((s) => s.id === idA).setupInProgress === true && /\{slug\}/.test(r.json.urlTemplate), 'dashboard knows setup is in progress and gets the address template');
+    r = await pa.call('PUT', `/api/platform/stores/${idA}/onboarding`, { step: 3, data: { look: 'bold' } }); ok(r.status === 200 && r.json.step === 3, 'owner saves progress');
+    r = await pa.call('PUT', `/api/platform/stores/${idA}/onboarding`, { data: { mode: 'both' } }); ok(r.json.data.look === 'bold' && r.json.data.mode === 'both', 'saved data is merged, not replaced');
+    r = await pa.call('GET', `/api/platform/stores/${idA}/onboarding`); ok(r.json.step === 3 && r.json.data.look === 'bold', 'progress is resumable from the server');
+    r = await pa.call('PUT', `/api/platform/stores/${idA}/onboarding`, { step: 9 }); ok(r.status === 400, 'invalid step rejected');
+    r = await pa.call('PUT', `/api/platform/stores/${idA}/onboarding`, { template: 'Bad Template!' }); ok(r.status === 400, 'invalid template rejected');
+    r = await pa.call('PUT', `/api/platform/stores/${idA}/onboarding`, { data: { x: 'y'.repeat(5000) } }); ok(r.status === 400, 'oversized setup data rejected');
+    r = await pb.call('GET', `/api/platform/stores/${idA}/onboarding`); ok(r.status === 404, "owner B cannot read A's setup");
+    r = await pb.call('PUT', `/api/platform/stores/${idA}/onboarding`, { step: 4 }); ok(r.status === 404, "owner B cannot change A's setup");
+    r = await pb.call('PUT', `/api/platform/stores/${idA}`, { name: 'Hijacked' }); ok(r.status === 404, "owner B cannot rename A's store");
+    r = await pa.call('GET', `/api/platform/stores/${idB}/onboarding`); ok(r.status === 404, "owner A cannot read B's setup");
+    r = await pa.call('GET', '/api/platform/stores/abc/onboarding'); ok(r.status === 404, 'a non-numeric store id is a 404, not a crash');
+    const noCsrf = mk('ys.test'); await noCsrf.call('POST', '/api/platform/login', { email: mailA, password: 'password-A1' }); noCsrf.setCsrf('wrong');
+    r = await noCsrf.call('PUT', `/api/platform/stores/${idA}/onboarding`, { step: 4 }); ok(r.status === 403, 'writes need a CSRF token');
+    r = await pa.call('PUT', `/api/platform/stores/${idA}`, { name: 'Alpha Shop Renamed' }); ok(r.status === 200 && r.json.store.name === 'Alpha Shop Renamed', 'owner renames the store in step 1');
+    await pa.call('PUT', `/api/platform/stores/${idA}`, { name: 'Alpha Shop' }); // (the later checks expect the original name)
+    const SA2 = SA + 'x';
+    r = await pa.call('PUT', `/api/platform/stores/${idA}`, { slug: SB }); ok(r.status === 409, "cannot take another store's address");
+    r = await pa.call('PUT', `/api/platform/stores/${idA}`, { slug: 'www' }); ok(r.status === 400, 'reserved address refused when renaming');
+    r = await pa.call('PUT', `/api/platform/stores/${idA}`, { slug: SA2 }); ok(r.status === 200 && r.json.store.slug === SA2, 'address can change while setup is in progress');
+    r = await mk(`${SA2}.ys.test`).call('GET', '/api/store'); ok(r.status === 404 ? false : r.json.store.slug === SA2, 'the new address works straight away');
+    r = await mk(`${SA}.ys.test`).call('GET', '/api/store'); ok(r.status === 404, 'the old address stops working');
+    r = await pa.call('PUT', `/api/platform/stores/${idA}`, { slug: SA }); ok(r.status === 200, 'address can be changed back');
+    r = await pa.call('PUT', `/api/platform/stores/${idA}/onboarding`, { complete: true }); ok(r.json.completed === true && r.json.step === 5, 'finishing the wizard marks it complete');
+    r = await pa.call('PUT', `/api/platform/stores/${idA}`, { slug: SA2 }); ok(r.status === 400, 'the address is locked once setup is complete');
+    r = await pa.call('GET', '/api/platform/me'); ok(r.json.stores.find((s) => s.id === idA).setupInProgress === false, 'a finished store is no longer "in progress"');
 
     section('Store addresses');
     const A = mk(`${SA}.ys.test`), B = mk(`${SB}.ys.test`), X = mk('nope-' + run + '.ys.test');

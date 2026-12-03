@@ -46,7 +46,8 @@ async function seedCategories() {
 }
 
 const TENANT_TABLES = ['users', 'products', 'orders', 'payments', 'inventory', 'categories', 'product_categories',
-  'product_images', 'price_log', 'inventory_log', 'notify_requests', 'site_content', 'settings', 'auth_attempts'];
+  'product_images', 'price_log', 'inventory_log', 'notify_requests', 'site_content', 'settings', 'auth_attempts',
+  'onboarding_state'];
 
 // The homepage wording the single-store site had built into its HTML. The pages
 // are neutral now, so an adopted store gets these as saved content and looks
@@ -68,6 +69,60 @@ const LEGACY_CONTENT = {
 };
 
 const exists = async (q) => !!(await sql([q])).rows[0];
+
+// Iteration 1 (guided onboarding). Everything here is additive: no existing column is
+// changed or dropped, so it is safe on a live database and safe to re-run.
+async function onboardingSchema() {
+  const hasColumn = (table, col) => exists(`SELECT 1 FROM information_schema.columns WHERE table_name = '${table}' AND column_name = '${col}'`);
+  const fresh = {
+    published: !(await hasColumn('companies', 'published_at')),
+    verified: !(await hasColumn('platform_owners', 'email_verified_at'))
+  };
+
+  // Where each store is in the setup wizard (one row per store being set up).
+  await sql`
+    CREATE TABLE IF NOT EXISTS onboarding_state (
+      company_id INTEGER PRIMARY KEY,
+      step INTEGER NOT NULL DEFAULT 1,
+      template TEXT,
+      data JSONB NOT NULL DEFAULT '{}'::jsonb,
+      completed_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+  `;
+
+  await sql`ALTER TABLE companies ADD COLUMN IF NOT EXISTS published_at TIMESTAMPTZ`;
+  await sql`ALTER TABLE companies ADD COLUMN IF NOT EXISTS domain_status TEXT NOT NULL DEFAULT 'none'`;  // none | pending | active
+  await sql`ALTER TABLE companies ADD COLUMN IF NOT EXISTS domain_verified_at TIMESTAMPTZ`;
+  await sql`ALTER TABLE platform_owners ADD COLUMN IF NOT EXISTS email_verified_at TIMESTAMPTZ`;
+  await sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS is_sample BOOLEAN NOT NULL DEFAULT false`;
+  await sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS payment_mode TEXT NOT NULL DEFAULT 'razorpay'`; // razorpay | whatsapp
+  await sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS source TEXT`;
+  await sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS utm_source TEXT`;
+  await sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS utm_medium TEXT`;
+  await sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS utm_campaign TEXT`;
+
+  // One-off, only the run that adds the column: stores that already existed are live, and
+  // owners that already existed predate email verification, so neither should be locked out.
+  if (fresh.published) await sql`UPDATE companies SET published_at = created_at WHERE status = 'active' AND published_at IS NULL`;
+  if (fresh.verified) await sql`UPDATE platform_owners SET email_verified_at = created_at WHERE email_verified_at IS NULL`;
+
+  // Email verification and password-reset links for store owners. Only a hash of the
+  // token is stored. (Platform-level, so no company_id.)
+  await sql`
+    CREATE TABLE IF NOT EXISTS owner_tokens (
+      id BIGSERIAL PRIMARY KEY,
+      owner_id INTEGER NOT NULL REFERENCES platform_owners(id) ON DELETE CASCADE,
+      kind TEXT NOT NULL,              -- 'verify' | 'reset'
+      token_hash TEXT NOT NULL UNIQUE,
+      expires_at TIMESTAMPTZ NOT NULL,
+      used_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+  `;
+  await sql`CREATE INDEX IF NOT EXISTS owner_tokens_owner_idx ON owner_tokens (owner_id, kind)`;
+}
 
 // Adds company_id to every table, adopts pre-existing rows into one company,
 // and swaps the old "unique across the whole database" rules (one email, one
@@ -94,6 +149,8 @@ async function tenancy() {
     );
   `;
   await sql`CREATE INDEX IF NOT EXISTS companies_owner_idx ON companies (owner_id)`;
+
+  await onboardingSchema();
 
   for (const t of TENANT_TABLES) await sql([`ALTER TABLE ${t} ADD COLUMN IF NOT EXISTS company_id INTEGER`]);
 
@@ -156,6 +213,8 @@ async function tenancy() {
   await sql`CREATE INDEX IF NOT EXISTS orders_company_status_idx ON orders (company_id, status, created_at)`;
   await sql`CREATE INDEX IF NOT EXISTS product_images_company_product_idx ON product_images (company_id, product_id, position)`;
   await sql`CREATE INDEX IF NOT EXISTS auth_attempts_company_email_idx ON auth_attempts (company_id, email, created_at)`;
+  await sql`CREATE INDEX IF NOT EXISTS orders_company_source_idx ON orders (company_id, utm_source)`;
+  await sql`CREATE INDEX IF NOT EXISTS products_company_sample_idx ON products (company_id) WHERE is_sample`;
 }
 
 async function main() {

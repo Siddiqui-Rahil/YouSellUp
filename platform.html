@@ -108,17 +108,7 @@
       <p class="auth-sub" id="dashHello"></p>
       <div id="storeList"></div>
       <p class="pf-muted" id="noStores">You don't have a store yet. Create your first one below.</p>
-      <h2 style="font-size:1.2rem;margin:26px 0 14px;">Create a store</h2>
-      <p class="auth-error" id="storeError"></p>
-      <form id="storeForm">
-        <div class="auth-field"><label for="sName">Store name</label><input type="text" id="sName" maxlength="60" required placeholder="e.g. Rose &amp; Co"></div>
-        <div class="auth-field">
-          <label for="sSlug">Store address</label>
-          <div class="pf-addr"><input type="text" id="sSlug" maxlength="40" required placeholder="rose-and-co" autocapitalize="off" spellcheck="false"><span class="pf-suffix"></span></div>
-          <p class="pf-hint" id="slugHint"></p>
-        </div>
-        <button type="submit" class="btn" id="storeSubmit">Create store</button>
-      </form>
+      <p style="margin-top:22px;"><a class="btn" href="/setup.html" style="display:block;text-align:center;">Create a store</a></p>
       <p class="auth-switch" style="margin-top:18px;">Log in to your store's admin with the <strong>same email and password</strong>.</p>
     </div>
   </div>
@@ -134,7 +124,6 @@
   let mode = 'signup';
   const host = location.host.replace(/^www\./, '');
   document.querySelectorAll('.pf-domain').forEach((e) => { e.textContent = host; });
-  document.querySelector('.pf-suffix').textContent = '.' + host;
 
   async function api(method, url, body) {
     const res = await fetch(url, {
@@ -168,6 +157,8 @@
       if (mode === 'signup') Object.assign(body, { name: $('aName').value.trim(), confirmPassword: $('aPass2').value });
       const data = await api('POST', mode === 'signup' ? '/api/platform/signup' : '/api/platform/login', body);
       $('aPass').value = $('aPass2').value = '';
+      // a brand-new owner goes straight into the setup wizard
+      if (mode === 'signup' || !(data.stores || []).length || (data.stores || []).some((s) => s.setupInProgress)) return location.assign('/setup.html');
       showDash(data);
     } catch (err) { show($('authError'), err.message); }
   });
@@ -186,7 +177,7 @@
     $('storeList').innerHTML = stores.map((s) => `
       <div class="pf-store">
         <div><b>${esc(s.name)}</b><small>${esc(s.url.replace(/^https?:\/\//, ''))}</small></div>
-        <div class="pf-links"><a href="${esc(s.url)}" target="_blank" rel="noopener">View store</a><a href="${esc(s.adminUrl)}" target="_blank" rel="noopener">Admin</a></div>
+        <div class="pf-links">${s.setupInProgress ? `<a href="/setup.html?store=${s.id}">Continue setup</a>` : ''}<a href="${esc(s.url)}" target="_blank" rel="noopener">View store</a><a href="${esc(s.adminUrl)}" target="_blank" rel="noopener">Admin</a></div>
       </div>`).join('');
   }
   $('navLogout').addEventListener('click', async (e) => {
@@ -194,39 +185,6 @@
     await api('POST', '/api/platform/logout').catch(() => {});
     csrf = '';
     $('viewDash').hidden = true; $('viewAuth').hidden = false; $('navLogout').hidden = true; $('navStart').textContent = 'Get started';
-  });
-
-  // ---- create a store ----
-  let slugTouched = false, slugTimer, slugOk = false;
-  const slugify = (s) => s.toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
-  function checkSlug() {
-    clearTimeout(slugTimer);
-    const slug = $('sSlug').value.trim().toLowerCase();
-    const hint = $('slugHint');
-    if (!slug) { hint.textContent = ''; hint.className = 'pf-hint'; slugOk = false; return; }
-    hint.textContent = 'Checking…'; hint.className = 'pf-hint';
-    slugTimer = setTimeout(async () => {
-      try {
-        const r = await api('GET', '/api/platform/slug-check?slug=' + encodeURIComponent(slug));
-        if ($('sSlug').value.trim().toLowerCase() !== slug) return;
-        slugOk = r.available;
-        hint.textContent = r.available ? slug + '.' + host + ' is available' : r.reason;
-        hint.className = 'pf-hint ' + (r.available ? 'good' : 'bad');
-      } catch (err) { hint.textContent = ''; }
-    }, 300);
-  }
-  $('sName').addEventListener('input', () => { if (!slugTouched) { $('sSlug').value = slugify($('sName').value); checkSlug(); } });
-  $('sSlug').addEventListener('input', () => { slugTouched = true; checkSlug(); });
-  $('storeForm').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    show($('storeError'), '');
-    $('storeSubmit').disabled = true;
-    try {
-      const data = await api('POST', '/api/platform/stores', { name: $('sName').value.trim(), slug: $('sSlug').value.trim().toLowerCase() });
-      renderStores(data.stores);
-      $('sName').value = ''; $('sSlug').value = ''; $('slugHint').textContent = ''; slugTouched = false;
-    } catch (err) { show($('storeError'), err.message); }
-    $('storeSubmit').disabled = false;
   });
 
   // Already logged in?
