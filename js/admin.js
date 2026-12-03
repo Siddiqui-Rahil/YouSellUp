@@ -1134,7 +1134,7 @@
         return `<label class="admin-check"><input type="checkbox" data-k="${key}" ${s[key] === false ? '' : 'checked'}> ${esc(d.label)}</label>`;
       }
       return `<div class="site-field"><label class="site-label" for="${id}">${esc(d.label)}</label>
-        <input type="text" id="${id}" data-k="${key}" maxlength="${d.max}" value="${esc(s[key] || '')}" placeholder="e.g. Free delivery on orders over ₹999"></div>`;
+        <input type="text" id="${id}" data-k="${key}" maxlength="${d.max}" value="${esc(s[key] || '')}" placeholder="${key === 'hero_link' ? 'e.g. /?category=skincare or https://…' : 'e.g. Free delivery on orders over ₹999'}"></div>`;
     };
     const pages = [['/index.html', 'Home'], ...(products.find((p) => p.active) ? [['/products/' + products.find((p) => p.active).slug, 'A product page']] : []), ['/cart.html', 'Cart'], ['/login.html', 'Login']];
     panel.innerHTML = `
@@ -1147,7 +1147,11 @@
             <select id="thSwitch">${ts.themes.map((t) => `<option value="${esc(t.id)}" ${t.id === edit.id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select>
             <p class="admin-muted">Switching theme clears your customizations below.</p></div>
           <h3 class="theme-h3">Customize</h3>
-          ${['accent', 'heading_font', 'body_font', 'radius', 'card', 'grid', 'hero', 'show_story', 'show_contact', 'announcement'].map(control).join('')}
+          ${[['Colours and fonts', ['accent', 'heading_font', 'body_font']],
+             ['Top of your homepage', ['hero', 'slideshow', 'hero_text', 'hero_link', 'announcement']],
+             ['Sections', ['order', 'show_story', 'show_shop_heading', 'show_categories', 'show_contact']],
+             ['Products', ['grid', 'card', 'radius', 'show_badges']]].map(([h, keys]) => `<h4 class="theme-h4">${h}</h4>${keys.map(control).join('')}`).join('')}
+          <p class="admin-muted">Banner pictures: upload or remove them under <strong>Homepage content → Top banner</strong>. Only the pictures you upload are shown.</p>
           <p class="admin-muted">Your logo and homepage text are in <strong>Site content</strong>. They work with every theme.</p>
           <div class="theme-actions">
             <button type="button" class="btn-small" id="thSave" ${editDirty ? '' : 'disabled'}>Save draft</button>

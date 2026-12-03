@@ -146,6 +146,27 @@
     setAttr('data-hero', s.hero || d.hero);
     setAttr('data-story', s.show_story === false ? 'off' : '');
     setAttr('data-contact', s.show_contact === false ? 'off' : '');
+    setAttr('data-slides', s.slideshow === false ? 'off' : '');
+    setAttr('data-herotext', s.hero_text === false ? 'off' : '');
+    setAttr('data-shophead', s.show_shop_heading === false ? 'off' : '');
+    setAttr('data-cats', s.show_categories === false ? 'off' : '');
+    setAttr('data-badges', s.show_badges === false ? 'off' : '');
+    // where a click on the banner goes (only ever an https:// address or a path on this site)
+    const hero = document.querySelector('.hero');
+    const link = typeof s.hero_link === 'string' && /^(https?:\/\/[^\s"'<>`\\]+|\/[^\s"'<>`\\]*)$/.test(s.hero_link) ? s.hero_link : '';
+    if (hero) {
+      if (link) hero.dataset.link = link; else delete hero.dataset.link;
+      if (!hero.dataset.linkReady) {
+        hero.dataset.linkReady = '1';
+        hero.addEventListener('click', (e) => { if (hero.dataset.link && !e.target.closest('a,button,.dot')) location.href = hero.dataset.link; });
+      }
+    }
+    // section order: move the shop above "About us" (or put it back)
+    const story = document.getElementById('story'), shop = document.getElementById('collection');
+    if (story && shop && story.parentNode === shop.parentNode) {
+      if (s.order === 'shop_first') { if (shop.nextElementSibling !== story) story.parentNode.insertBefore(shop, story); }
+      else if (story.nextElementSibling !== shop && shop.nextElementSibling === story) story.parentNode.insertBefore(story, shop);
+    }
     const radius = s.radius || d.radius;
     if (radius !== undefined && /^\d{1,2}$/.test(String(radius))) h.style.setProperty('--radius', radius + 'px'); else h.style.removeProperty('--radius');
 

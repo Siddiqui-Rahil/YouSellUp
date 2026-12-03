@@ -124,9 +124,16 @@ const SCHEMA = {
   radius:        { type: 'enum',   label: 'Corner roundness', options: ['0', '4', '12', '20'], names: { 0: 'Square', 4: 'Slight', 12: 'Rounded', 20: 'Very rounded' } },
   card:          { type: 'enum',   label: 'Product card style', options: ['glass', 'flat', 'outline'], names: { glass: 'Filled', flat: 'Flat', outline: 'Outlined' } },
   grid:          { type: 'enum',   label: 'Products per row (desktop)', options: ['2', '3', '4'] },
-  hero:          { type: 'enum',   label: 'Homepage banner', options: ['full', 'compact', 'hidden'], names: { full: 'Full screen', compact: 'Compact', hidden: 'Hidden' } },
+  hero:          { type: 'enum',   label: 'Top of the homepage', options: ['full', 'compact', 'hidden', 'categories'], names: { full: 'Big banner', compact: 'Short banner', hidden: 'Nothing (products first)', categories: 'Category tiles instead of a banner' } },
+  slideshow:     { type: 'bool',   label: 'Fade between banner pictures' },
+  hero_text:     { type: 'bool',   label: 'Show the headline and button on the banner' },
+  hero_link:     { type: 'url',    label: 'Where a click on the banner goes (optional)', max: 200 },
   show_story:    { type: 'bool',   label: 'Show the "About us" section' },
   show_contact:  { type: 'bool',   label: 'Show the contact section' },
+  show_shop_heading: { type: 'bool', label: 'Show the "Our products" heading' },
+  show_categories:   { type: 'bool', label: 'Show category buttons above the products' },
+  show_badges:   { type: 'bool',   label: 'Show "In stock" labels on products' },
+  order:         { type: 'enum',   label: 'Section order', options: ['story_first', 'shop_first'], names: { story_first: 'About us, then products', shop_first: 'Products, then About us' } },
   announcement:  { type: 'text',   label: 'Announcement bar (leave empty for none)', max: 120 }
 };
 
@@ -151,6 +158,11 @@ function cleanSettings(input) {
     } else if (def.type === 'bool') {
       if (typeof raw !== 'boolean') return { error: `"${def.label}" must be on or off.` };
       out[key] = raw;
+    } else if (def.type === 'url') {
+      if (typeof raw !== 'string') return { error: `"${def.label}" must be a web address.` };
+      const u = raw.trim();
+      if (u.length > def.max || !/^(https?:\/\/[^\s"'<>`\\]+|\/[^\s"'<>`\\]*)$/.test(u)) return { error: `"${def.label}" must start with https:// or / (for example /?category=skincare).` };
+      if (u) out[key] = u;
     } else if (def.type === 'text') {
       if (typeof raw !== 'string') return { error: `"${def.label}" must be text.` };
       const t = raw.replace(/[\u0000-\u001f]/g, ' ').trim();

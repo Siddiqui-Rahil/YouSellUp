@@ -1,33 +1,41 @@
-// Hero carousel — fade transition
-const slides = document.querySelectorAll('.slide');
-const dots = document.querySelectorAll('.dot');
-let current = 0;
-const total = slides.length;
-
+// Hero carousel — fade transition. Banner slots with no picture are dropped once the store has uploaded
+// at least one picture, so a store with 2 banners shows 2 (not 2 pictures and 2 empty colour blocks).
+let slides = [], dots = [], current = 0, timer;
 function goToSlide(index){
+  if (!slides[index]) return;
   slides[current].classList.remove('active');
-  dots[current].classList.remove('active');
+  if (dots[current]) dots[current].classList.remove('active');
   current = index;
   slides[current].classList.add('active');
-  dots[current].classList.add('active');
+  if (dots[current]) dots[current].classList.add('active');
 }
-
 function nextSlide(){
-  goToSlide((current + 1) % total);
+  if (document.documentElement.getAttribute('data-slides') === 'off') { goToSlide(0); return; }
+  goToSlide((current + 1) % slides.length);
 }
-
-let timer;
-if (total > 0) {
-  timer = setInterval(nextSlide, 5000);
-
-  dots.forEach(dot => {
-    dot.addEventListener('click', () => {
+(window.ffCmsPromise || Promise.resolve()).then(() => {
+  const all = [...document.querySelectorAll('.slide')];
+  const hasPic = (el) => /url\(/.test(el.style.background || '');
+  if (all.some(hasPic)) {
+    const allDots = [...document.querySelectorAll('.dot')];
+    all.forEach((el, i) => { if (!hasPic(el)) { el.remove(); if (allDots[i]) allDots[i].remove(); } });
+  }
+  slides = [...document.querySelectorAll('.slide')];
+  dots = [...document.querySelectorAll('.dot')];
+  dots.forEach((d, i) => { d.dataset.index = i; });
+  slides.forEach((el, i) => el.classList.toggle('active', i === 0));
+  dots.forEach((d, i) => d.classList.toggle('active', i === 0));
+  if (slides.length > 1) {
+    timer = setInterval(nextSlide, 5000);
+    dots.forEach((dot) => dot.addEventListener('click', () => {
       clearInterval(timer);
       goToSlide(parseInt(dot.dataset.index));
       timer = setInterval(nextSlide, 5000);
-    });
-  });
-}
+    }));
+  } else {
+    dots.forEach((d) => { d.style.display = 'none'; });
+  }
+});
 
 // ---------- Notify Me modal ----------
 const notifyModal = document.getElementById('notifyModal');

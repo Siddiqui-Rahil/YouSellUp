@@ -36,6 +36,28 @@
     bar.innerHTML = chip('', 'All', products.length) + categories.map((c) => chip(c.slug, c.name, c.count)).join('');
   }
 
+  // Big tiles shown at the top instead of the banner (when the store picks "Category tiles"). Each uses a photo
+  // of the first product in that category.
+  const tiles = document.getElementById('catTiles');
+  function drawTiles() {
+    if (!tiles) return;
+    tiles.innerHTML = categories.map((c) => {
+      const p = products.find((x) => x.image && x.categories.some((k) => k.slug === c.slug));
+      return `<a class="cat-tile" href="/?category=${encodeURIComponent(c.slug)}#collection" data-category="${ffEscapeHtml(c.slug)}">
+        ${p ? `<img src="${ffEscapeHtml(encodeURI(p.image))}" alt="" loading="lazy">` : ''}
+        <span class="cat-tile-name">${ffEscapeHtml(c.name)}<small>${c.count} ${c.count === 1 ? 'item' : 'items'}</small></span></a>`;
+    }).join('');
+    tiles.addEventListener('click', (e) => {
+      const link = e.target.closest('.cat-tile');
+      if (!link) return;
+      e.preventDefault();
+      active = link.dataset.category;
+      history.replaceState(null, '', '/?category=' + encodeURIComponent(active) + '#collection');
+      drawBar(); drawGrid();
+      document.getElementById('collection').scrollIntoView({ behavior: 'smooth' });
+    });
+  }
+
   if (bar) {
     bar.addEventListener('click', (e) => {
       const link = e.target.closest('.category-chip');
@@ -100,5 +122,6 @@
   }
 
   drawBar();
+  drawTiles();
   drawGrid();
 })();

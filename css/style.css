@@ -986,6 +986,26 @@ html[data-contact="off"] .contact{padding-top:40px;}
 body.has-announce header{top:34px;}
 body.has-announce .hero-caption{padding-top:34px;}
 @media (max-width:768px){.ys-announce{font-size:.72rem;}}
+/* ---- homepage layout options (set per store in Admin → Themes) ---- */
+html[data-hero="categories"] .hero{display:none;}
+html[data-hero="categories"] #catTiles{display:grid;}
+html[data-herotext="off"] .hero-caption{display:none;}
+html[data-slides="off"] .dots{display:none;}
+html[data-shophead="off"] #collection > .section-title,html[data-shophead="off"] #collection > .section-sub{display:none;}
+html[data-cats="off"] #categoryBar{display:none;}
+html[data-badges="off"] .in-stock-badge{display:none;}
+.hero[data-link]{cursor:pointer;}
+.cat-tiles{display:none; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:16px; max-width:1200px; margin:0 auto; padding:120px 24px 10px;}
+body.has-announce .cat-tiles{padding-top:150px;}
+.cat-tile{position:relative; display:flex; align-items:flex-end; min-height:220px; overflow:hidden; border-radius:var(--radius,0px); background:var(--surface-2,#222); color:#fff; text-decoration:none;}
+.cat-tile img{position:absolute; inset:0; width:100%; height:100%; object-fit:cover; transition:transform .5s ease;}
+.cat-tile::after{content:""; position:absolute; inset:0; background:linear-gradient(180deg,transparent 35%,rgba(0,0,0,.65));}
+.cat-tile:hover img{transform:scale(1.06);}
+.cat-tile-name{position:relative; z-index:1; padding:18px; font-family:var(--font-heading); font-size:1.4rem; font-weight:600; display:flex; flex-direction:column; gap:2px;}
+.cat-tile-name small{font-family:var(--font-body); font-size:.78rem; font-weight:400; opacity:.85; letter-spacing:.5px;}
+html[data-hero="categories"] #collection{padding-top:50px;}
+@media (max-width:600px){.cat-tiles{grid-template-columns:repeat(2,1fr); gap:10px; padding:100px 14px 6px;} .cat-tile{min-height:150px;} .cat-tile-name{font-size:1.1rem; padding:12px;}}
+
 
 /* ---- Daylight: clean and rounded ---- */
 html[data-theme="daylight"]{--rust:#4f6bed; --rust-dark:#3a52c9; --radius:12px; --cream:#fafaf8; --cream-dark:#f0f1f6; --font-body:'Inter',sans-serif; --font-heading:'Inter',sans-serif;}
@@ -1321,3 +1341,5 @@ textarea.st-input{max-width:660px; resize:vertical; line-height:1.55;}
 .hc-swatches{display:flex; gap:8px; flex-wrap:wrap; margin-top:12px;}
 .hc-swatch{width:30px; height:30px; border-radius:50%; border:2px solid transparent; cursor:pointer; box-shadow:0 0 0 1px rgba(255,255,255,.2);}
 .hc-swatch.on{border-color:#fff; box-shadow:0 0 0 2px var(--rust);}
+
+.theme-h4{margin:20px 0 8px; font-size:.78rem; letter-spacing:1.5px; text-transform:uppercase; color:var(--muted);}

@@ -251,8 +251,14 @@ const server = http.createServer(app).listen(0, async () => {
       ['an out-of-range choice', { id: 'daylight', settings: { grid: '9' } }],
       ['an over-long announcement', { id: 'daylight', settings: { announcement: 'x'.repeat(121) } }],
       ['a non-boolean toggle', { id: 'daylight', settings: { show_story: 'no' } }],
+      ['a javascript: banner link', { id: 'daylight', settings: { hero_link: 'javascript:alert(1)' } }],
+      ['a banner link with a quote in it', { id: 'daylight', settings: { hero_link: '/x" onclick="y' } }],
+      ['an unknown top-of-page layout', { id: 'daylight', settings: { hero: 'carousel3d' } }],
       ['no theme at all', null]
     ]) { r = await A.call('PUT', '/api/admin/themes/draft', body); ok(r.status === 400, `rejected: ${label}`); }
+    r = await A.call('PUT', '/api/admin/themes/draft', { id: 'daylight', settings: { hero: 'categories', slideshow: false, hero_text: false, hero_link: '/?category=skincare', order: 'shop_first', show_categories: false, show_badges: false, show_shop_heading: false } });
+    ok(r.status === 200 && r.json.draft.settings.hero === 'categories' && r.json.draft.settings.hero_link === '/?category=skincare' && r.json.draft.settings.order === 'shop_first' && r.json.draft.settings.slideshow === false, 'the new homepage layout options are accepted and saved');
+    r = await A.call('DELETE', '/api/admin/themes/draft');
     const wrongCsrf = mk(`${SA}.ys.test`); await wrongCsrf.call('POST', '/api/login', { email: mailA, password: 'password-A1' }); wrongCsrf.setCsrf('wrong');
     r = await wrongCsrf.call('PUT', '/api/admin/themes/draft', { id: 'daylight' }); ok(r.status === 403, 'saving a draft needs a CSRF token');
     r = await wrongCsrf.call('POST', '/api/admin/themes/publish', { id: 'daylight' }); ok(r.status === 403, 'publishing needs a CSRF token');
