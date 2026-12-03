@@ -1246,6 +1246,7 @@
         </ul>
         ${c.unshippedOrders ? `<p class="wipe-warn"><strong>${c.unshippedOrders}</strong> paid order${c.unshippedOrders === 1 ? ' has' : 's have'} not been shipped yet.</p>` : ''}
         ${c.refundNeeded ? `<p class="wipe-warn"><strong>${c.refundNeeded}</strong> order${c.refundNeeded === 1 ? ' is' : 's are'} marked “refund needed”.</p>` : ''}
+        <p class="admin-muted"><strong>What happens next:</strong> your store goes back to how it was when you first created it. It stops being the home page of the site, the setup starts again, you are signed out of this admin (your login is kept) and you are taken to the YouSellUp home page.</p>
         <p class="admin-muted">Kept: the store and its address, <strong>every login</strong> (yours and ${c.customers} customer account${c.customers === 1 ? '' : 's'}, so everyone can still log in; saved carts are emptied) and (unless you tick the box below) your payment, delivery and email connections. The homepage goes back to the starter wording.</p>
         ${pv.blocked ? `<p class="auth-error show">${esc(pv.blocked)}</p>` : ''}
         <p><a class="btn-small btn-ghost" href="/api/admin/export" download style="text-decoration:none;display:inline-block;">Download a backup first (JSON)</a>
@@ -1266,7 +1267,8 @@
     document.body.appendChild(overlay);
     const name = overlay.querySelector('#wzName'), pass = overlay.querySelector('#wzPass'), ok = overlay.querySelector('#wzOk');
     const disc = overlay.querySelector('#wzDisc'), go = overlay.querySelector('#wzGo'), err = overlay.querySelector('#wzErr'), hint = overlay.querySelector('#wzHint');
-    const close = () => { document.removeEventListener('keydown', onKey); overlay.remove(); };
+    let working = false; // once deleting has started the dialog cannot be dismissed
+    const close = () => { if (working) return; document.removeEventListener('keydown', onKey); overlay.remove(); };
     const onKey = (e) => { if (e.key === 'Escape') close(); };
     document.addEventListener('keydown', onKey);
     // The red button stays disabled until nothing is missing; this line says what is, so it never looks broken.
@@ -1288,15 +1290,24 @@
     go.addEventListener('click', async () => {
       if (go.disabled) return;
       go.disabled = true;
+      working = true;
+      [name, pass, ok, disc, overlay.querySelector('#wzCancel')].forEach((el) => { el.disabled = true; });
+      go.textContent = 'Deleting\u2026';
+      hint.textContent = 'Deleting everything. This takes a few seconds, please don\u2019t close this page.';
+      hint.classList.remove('ready');
       try {
-        await api('POST', '/api/admin/wipe', { storeName: name.value.trim(), password: pass.value, understand: true, disconnect: disc.checked });
-        close();
-        toast('Everything has been deleted. Your store is empty and ready to start again.');
-        products = []; categories = [];
-        await loadProducts();
-        tab = 'setup';
-        renderShell();
+        const out = await api('POST', '/api/admin/wipe', { storeName: name.value.trim(), password: pass.value, understand: true, disconnect: disc.checked });
+        // done: show it, give it a moment to sink in, then go to the YouSellUp home page (the server already signed us out)
+        overlay.querySelector('.admin-modal').innerHTML = `
+          <h2>Everything has been deleted</h2>
+          <p class="admin-muted" style="font-size:.9rem;line-height:1.6;">Your store is back to a fresh start and you have been signed out of its admin. Your login is kept, so you can sign in again any time. Taking you to YouSellUp\u2026</p>
+          <div class="wipe-spinner" role="status" aria-label="Redirecting"></div>`;
+        await new Promise((r) => setTimeout(r, 3000));
+        window.location.assign(out.redirect || '/platform.html');
       } catch (e) {
+        working = false;
+        [name, pass, ok, disc, overlay.querySelector('#wzCancel')].forEach((el) => { el.disabled = false; });
+        go.textContent = 'Delete everything';
         pass.value = ''; check();
         err.textContent = e.message; err.classList.add('show');
         pass.focus();

@@ -358,6 +358,10 @@ const server = http.createServer(app).listen(0, async () => {
     const elsewhere = async () => (await query(`SELECT (SELECT count(*) FROM products WHERE company_id <> $1)::int AS p, (SELECT count(*) FROM categories WHERE company_id <> $1)::int AS c,
       (SELECT count(*) FROM users WHERE company_id <> $1)::int AS u, (SELECT count(*) FROM site_content WHERE company_id <> $1)::int AS s, (SELECT count(*) FROM settings WHERE company_id <> $1)::int AS t`, [idW])).rows[0];
     const elsewhereBefore = await elsewhere();
+    // this store has finished setup and is the home page of the site: the wipe must undo both
+    await query("UPDATE onboarding_state SET step = 5, completed_at = now(), template = 'terra', data = '{\"look\":\"terra\"}'::jsonb WHERE company_id = $1", [idW]);
+    await query('UPDATE companies SET is_primary = true WHERE id = $1', [idW]); tenant.forgetCompany();
+    r = await mk('ys.test').call('GET', '/api/store'); ok(r.json.store && r.json.store.slug === SW && r.json.primary === true, 'setup for the wipe: the store is the home page of the site');
     ok(await countOf('products') === 2 && await countOf('product_images') === 1 && await countOf('orders') === 1 && await countOf('payments') === 1, 'the store has products, a photo, an order and a payment to lose');
 
     r = await W.call('GET', '/api/admin/wipe-preview');
@@ -391,6 +395,17 @@ const server = http.createServer(app).listen(0, async () => {
 
     r = await W.call('POST', '/api/admin/wipe', GOOD);
     ok(r.status === 200 && r.json.removed.products === 2 && r.json.removed.orders === 1 && r.json.kept.logins === 1 && r.json.disconnected === false, 'with everything right, the wipe succeeds and reports what it removed and that the logins were kept');
+    const wipeRes = r;
+    ok(wipeRes.json.loggedOut === true && wipeRes.json.homePageReleased === true && /^https?:\/\/[^/]+\/$/.test(wipeRes.json.redirect), 'the response says: signed out, home page released, and go to the site root (' + wipeRes.json.redirect + ')');
+    const setCookies = (wipeRes.headers['set-cookie'] || []).join(' | ');
+    ok(/ys\.sid=;/.test(setCookies) && /ys_store=;/.test(setCookies), 'the response clears the store login cookie and the remembered-store cookie');
+    ok(!(await query('SELECT is_primary FROM companies WHERE id = $1', [idW])).rows[0].is_primary, 'the store is no longer the home page of the site');
+    const ob = (await query('SELECT step, template, completed_at, data FROM onboarding_state WHERE company_id = $1', [idW])).rows[0];
+    ok(ob.step === 2 && ob.template === null && ob.completed_at === null && JSON.stringify(ob.data) === '{}', 'the setup wizard is back at its start, like a brand-new store');
+    r = await mk('ys.test').call('GET', '/api/store'); ok(r.json.platform === true, 'the root address is the platform again');
+    r = await pa.call('GET', `/api/platform/stores/${idW}/onboarding`); ok(r.json.completed === false && r.json.step === 2, 'the owner dashboard offers "Continue setup" for it again');
+    r = await W.call('GET', '/api/admin/products'); ok(r.status === 401, 'the owner is signed out of the store admin');
+    r = await W.call('POST', '/api/login', { email: mailA, password: 'password-A1' }); ok(r.status === 200 && r.json.user.isAdmin, 'their login was kept: they can sign in again');
     ok(await countOf('products') === 0 && await countOf('product_images') === 0 && await countOf('product_categories') === 0 && await countOf('categories') === 0 && await countOf('inventory') === 0 && await countOf('inventory_log') === 0
       && await countOf('price_log') === 0 && await countOf('orders') === 0 && await countOf('payments') === 0, 'products, photos, categories, stock, logs, orders and payments are gone');
     ok(await countOf('users', 'AND is_admin') === 1 && await countOf('users', 'AND NOT is_admin') === 1, 'every login is kept: the admin and the customer');
@@ -400,7 +415,7 @@ const server = http.createServer(app).listen(0, async () => {
     r = await W.call('GET', '/api/site-content'); ok(r.json.texts.hero_title === 'Welcome to Wipe Me' && !r.json.texts.brand_color, 'the homepage text is back to the starter wording and the custom colour is gone');
     r = await W.call('GET', '/api/store'); ok(r.json.theme.id === 'aurora' && r.json.store.color === null, 'the storefront is back to the original look');
     r = await W.call('GET', '/api/catalog'); ok(r.status === 200 && r.json.products.length === 0, 'the empty store still serves its shop');
-    r = await W.call('GET', '/api/admin/products'); ok(r.status === 200 && r.json.products.length === 0, 'the owner is still logged in and can start again');
+    r = await W.call('GET', '/api/admin/products'); ok(r.status === 200 && r.json.products.length === 0, 'after signing in again the owner finds an empty store and can start again');
     r = await W.call('POST', '/api/admin/products', { name: 'Fresh Start', price: 10, quantity: 1 }); ok(r.status === 200 && r.json.product.sku === 'SKU-001', 'new products start numbering from SKU-001 again');
     r = await mk(`${SW}.ys.test`).call('POST', '/api/login', { email: 'wendy@test.dev', password: 'password-W1' }); ok(r.status === 200, 'a customer can still log in with their old email and password');
     r = await WC.call('GET', '/api/me'); ok(r.status === 200 && r.json.user.email === 'wendy@test.dev', "a customer's open session keeps working");
@@ -410,7 +425,8 @@ const server = http.createServer(app).listen(0, async () => {
     r = await A.call('GET', '/api/admin/products'); ok(r.json.products.length === 1, "store A still has its product");
     r = await B.call('GET', '/api/admin/products'); ok(r.json.products.length === 1, "store B still has its product");
 
-    r = await W.call('POST', '/api/admin/wipe', { ...GOOD, disconnect: true }); ok(r.status === 200 && r.json.disconnected === true, 'a second wipe on an empty store works, this time also disconnecting accounts');
+    r = await W.call('POST', '/api/admin/wipe', { ...GOOD, disconnect: true }); ok(r.status === 200 && r.json.disconnected === true && r.json.homePageReleased === false && /\/platform\.html$/.test(r.json.redirect), 'a second wipe (store not the home page, also disconnecting accounts) works and points at the platform page');
+    await W.call('POST', '/api/login', { email: mailA, password: 'password-A1' });
     ok((await countOf('settings', "AND key LIKE 'cfg%'")) === 0, 'the saved payment connection is removed when asked');
     r = await W.call('GET', '/api/admin/settings'); ok(r.json.fields.razorpay_key_id.set === false, 'the admin shows payments as not connected');
 

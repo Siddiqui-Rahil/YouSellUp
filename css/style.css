@@ -1122,3 +1122,6 @@ html[data-theme="terra"] .circle-photo{border-color:#fbf7f1;}
 .admin-modal .site-label{margin-top:14px;}
 .wipe-need{font-size:.82rem; color:#ffd27a; margin:14px 0 0;}
 .wipe-need.ready{color:#6fd18a;}
+.wipe-spinner{width:34px; height:34px; margin:20px auto 6px; border:3px solid rgba(255,255,255,.18); border-top-color:#ff8fb1; border-radius:50%; animation:wipespin 1s linear infinite;}
+@keyframes wipespin{to{transform:rotate(360deg);}}
+@media (prefers-reduced-motion:reduce){.wipe-spinner{animation:none; border-top-color:rgba(255,255,255,.18);}}

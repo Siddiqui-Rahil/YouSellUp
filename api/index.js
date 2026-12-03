@@ -2113,6 +2113,7 @@ app.post('/api/admin/wipe', authLimiter, requireAdmin, requireCsrf, ah(async (re
 
   const disconnect = b.disconnect === true;
   const cid = companyId();
+  const wasHome = !!(await query('SELECT is_primary FROM companies WHERE id = $1', [cid])).rows[0].is_primary;
   await transaction(async (tx) => {
     // children before parents: payments → orders; the catalogue; logs and requests; content and settings.
     // Logins are NOT deleted (the owner's and every customer's), so everyone can still log in; only saved carts are emptied.
@@ -2136,11 +2137,26 @@ app.post('/api/admin/wipe', authLimiter, requireAdmin, requireCsrf, ah(async (re
     for (const [key, value] of Object.entries(registerPlatform.starterContent(company.name, req.admin.email))) {
       await tx`INSERT INTO site_content (company_id, key, value) VALUES (${cid}, ${key}, ${value})`;
     }
+    // ...and the store is as it was when it was first created: not the home page of the site any more (so the
+    // root address is the platform again) and with the setup wizard back at its start (so it can be set up again).
+    await tx`UPDATE companies SET is_primary = false WHERE id = ${cid}`;
+    await tx`INSERT INTO onboarding_state (company_id, step, template, data, completed_at)
+             VALUES (${cid}, 2, NULL, '{}'::jsonb, NULL)
+             ON CONFLICT (company_id) DO UPDATE SET step = 2, template = NULL, data = '{}'::jsonb, completed_at = NULL, updated_at = now()`;
   });
   forgetCompany();
   console.log(`STORE WIPED: company ${cid} (${company.slug}) by ${req.admin.email}`, JSON.stringify(before));
   const { customers, ...removed } = before;
-  res.json({ ok: true, removed, kept: { logins: customers }, disconnected: disconnect });
+  // Sign this browser out of the store's admin (the login itself is kept, so they can log in again) and forget the
+  // store this browser was remembering (path mode), then point it at the YouSellUp home page: the site's root if
+  // this store was the home page (which is the platform again now), otherwise the platform page.
+  const platform = platformUrl(req);
+  const redirect = wasHome ? platform.replace(/\/platform\.html$/, '/') : platform;
+  req.session.destroy(() => {
+    res.clearCookie('ys.sid', { path: '/' });
+    res.clearCookie(STORE_COOKIE, { path: '/' });
+    res.json({ ok: true, removed, kept: { logins: customers }, disconnected: disconnect, homePageReleased: wasHome, loggedOut: true, redirect });
+  });
 }));
 
 // ---- Home page of the site (admin → Settings → Home page) ----

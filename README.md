@@ -39,6 +39,7 @@ Each store chooses a storefront theme in **Admin → Themes**: a gallery (search
 
 **Deleted:** products, photos, categories, stock and the price/stock logs, orders and payments, saved carts, homepage text and images, logo, accent colour, theme, delivery charges, "notify me" sign-ups. The homepage returns to the starter wording and SKUs restart at `SKU-001`.
 **Kept:** the store itself (name, address, domain, setup record), **every login** (the owner's and all customers', so nobody has to register again; saved carts are emptied), and, unless the owner ticks "also disconnect", the payment / delivery / email connections.
+**Afterwards the store is as it was when first created:** it is no longer the home page of the site (so the root address is the platform again), the setup wizard is back at its start (the owner dashboard offers "Continue setup"), and the browser is **signed out of that store's admin** (the login itself is kept, so the owner can sign in again) and has forgotten the remembered store. The dialog shows progress, then "Everything has been deleted", then sends the browser to the YouSellUp home page (the site root if the store was the home page, otherwise `/platform.html`). The platform login is separate and stays signed in.
 For only the look, use **Themes → Reset to original look** (type `delete`); it leaves everything else alone.
 
 ## How tenancy works
