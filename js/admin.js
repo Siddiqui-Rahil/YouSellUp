@@ -1257,6 +1257,7 @@
         <label class="admin-check"><input type="checkbox" id="wzDisc"> Also disconnect my payment, delivery and email accounts</label>
         <label class="admin-check"><input type="checkbox" id="wzOk"> I understand this cannot be undone</label>
         <p class="auth-error" id="wzErr" role="alert"></p>
+        <p class="wipe-need" id="wzHint" aria-live="polite"></p>
         <div class="admin-modal-actions">
           <button type="button" class="btn-small btn-ghost" id="wzCancel">Cancel</button>
           <button type="button" class="btn-small btn-danger" id="wzGo" disabled>Delete everything</button>
@@ -1264,11 +1265,22 @@
       </div>`;
     document.body.appendChild(overlay);
     const name = overlay.querySelector('#wzName'), pass = overlay.querySelector('#wzPass'), ok = overlay.querySelector('#wzOk');
-    const disc = overlay.querySelector('#wzDisc'), go = overlay.querySelector('#wzGo'), err = overlay.querySelector('#wzErr');
+    const disc = overlay.querySelector('#wzDisc'), go = overlay.querySelector('#wzGo'), err = overlay.querySelector('#wzErr'), hint = overlay.querySelector('#wzHint');
     const close = () => { document.removeEventListener('keydown', onKey); overlay.remove(); };
     const onKey = (e) => { if (e.key === 'Escape') close(); };
     document.addEventListener('keydown', onKey);
-    const check = () => { go.disabled = !(name.value.trim() === pv.storeName && pass.value && ok.checked && !pv.blocked); err.classList.remove('show'); };
+    // The red button stays disabled until nothing is missing; this line says what is, so it never looks broken.
+    const check = () => {
+      const missing = [];
+      if (pv.blocked) missing.push('wait until no customer payment is in progress');
+      if (name.value.trim() !== pv.storeName) missing.push(`type the store name exactly (${pv.storeName})`);
+      if (!pass.value) missing.push('enter your admin password');
+      if (!ok.checked) missing.push('tick \u201cI understand\u201d');
+      hint.textContent = missing.length ? 'To enable the red button: ' + missing.join('; ') + '.' : 'Ready. This is your last chance to cancel.';
+      hint.classList.toggle('ready', !missing.length);
+      go.disabled = missing.length > 0;
+      err.classList.remove('show');
+    };
     [name, pass, ok].forEach((el) => el.addEventListener('input', check));
     ok.addEventListener('change', check);
     overlay.querySelector('#wzCancel').addEventListener('click', close);
@@ -1285,11 +1297,12 @@
         tab = 'setup';
         renderShell();
       } catch (e) {
+        pass.value = ''; check();
         err.textContent = e.message; err.classList.add('show');
-        pass.value = ''; pass.focus();
-        go.disabled = true;
+        pass.focus();
       }
     });
+    check();
     name.focus();
   }
 

@@ -1120,3 +1120,5 @@ html[data-theme="terra"] .circle-photo{border-color:#fbf7f1;}
 .danger-zone .btn-danger:hover{background:#d6336c; color:#fff;}
 .admin-modal > p{margin:10px 0;}
 .admin-modal .site-label{margin-top:14px;}
+.wipe-need{font-size:.82rem; color:#ffd27a; margin:14px 0 0;}
+.wipe-need.ready{color:#6fd18a;}
