@@ -29,16 +29,29 @@
   const html = document.documentElement;
   let revealed = false;
   function reveal() { if (revealed) return; revealed = true; html.classList.remove('ys-cloak'); }
+  // The loader: a self-contained animated SVG (cart bobbing, items dropping in, wheels turning).
+  const CART = 'data:image/svg+xml,' + encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 64"><style>' +
+    '.b{animation:bob .5s ease-in-out infinite alternate}.i{opacity:0;transform-box:fill-box;animation:drop 1.5s ease-in infinite}' +
+    '.w{transform-box:fill-box;transform-origin:center;animation:spin .6s linear infinite}' +
+    '@keyframes bob{to{transform:translateY(-3px)}}@keyframes spin{to{transform:rotate(360deg)}}' +
+    '@keyframes drop{0%{transform:translateY(-26px);opacity:0}15%{opacity:1}55%,85%{transform:translateY(10px);opacity:1}100%{transform:translateY(10px);opacity:0}}' +
+    '</style><g class="b"><rect class="i" x="27" y="14" width="9" height="9" rx="2" fill="#7d5fbf"/>' +
+    '<rect class="i" style="animation-delay:.5s" x="38" y="14" width="9" height="9" rx="2" fill="#b9a6ff"/>' +
+    '<rect class="i" style="animation-delay:1s" x="49" y="14" width="9" height="9" rx="2" fill="#e08fb4"/>' +
+    '<path d="M4 6h10l8 34h36l7-24H18" fill="none" stroke="#9a82da" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>' +
+    '<g class="w"><circle cx="28" cy="52" r="5" fill="none" stroke="#9a82da" stroke-width="3"/><line x1="28" y1="48" x2="28" y2="56" stroke="#9a82da" stroke-width="2"/></g>' +
+    '<g class="w"><circle cx="52" cy="52" r="5" fill="none" stroke="#9a82da" stroke-width="3"/><line x1="52" y1="48" x2="52" y2="56" stroke="#9a82da" stroke-width="2"/></g></g></svg>');
   if (!onPlatformPage) {
     html.classList.add('ys-cloak');
     const css = document.createElement('style');
     css.textContent =
       'html.ys-cloak body{opacity:0} html body{transition:opacity .3s ease}' +
-      // a small spinner, but only if it is taking a while (a fast load never shows it)
-      'html.ys-cloak::after{content:"";position:fixed;top:50%;left:50%;width:30px;height:30px;margin:-15px 0 0 -15px;border:2px solid rgba(150,140,180,.25);' +
-      'border-top-color:#b9a6ff;border-radius:50%;opacity:0;animation:ys-spin .8s linear infinite,ys-in .2s ease .7s forwards}' +
-      '@keyframes ys-spin{to{transform:rotate(360deg)}}@keyframes ys-in{to{opacity:1}}' +
-      '@media (prefers-reduced-motion:reduce){html body{transition:none}html.ys-cloak::after{animation:none}}';
+      // a little shopping cart, but only if the page is taking a while (a fast load never shows it)
+      'html.ys-cloak::after{content:"";position:fixed;top:50%;left:50%;width:110px;height:88px;margin:-44px 0 0 -55px;opacity:0;' +
+      'background:center/contain no-repeat url("' + CART + '");animation:ys-in .25s ease .7s forwards}' +
+      '@keyframes ys-in{to{opacity:1}}' +
+      '@media (prefers-reduced-motion:reduce){html body{transition:none}html.ys-cloak::after{animation:none;opacity:1}}';
     document.head.appendChild(css);
     setTimeout(reveal, 3000);
   }
