@@ -17,7 +17,7 @@
 
   let products = [];
   let categories = []; // [{ id, name, slug, active, products }]
-  let tab = 'orders';
+  let tab = 'home';
 
   // ---------- helpers ----------
   // Loader: a spinner over the page while any request is running (saves, uploads, deletes,
@@ -289,31 +289,92 @@
     });
   }
 
+  // ---------- navigation ----------
+  // A sidebar grouped by what the owner is trying to do, in plain words (the drawer on phones lists the same buttons).
+  // The keys (data-tab) are what the code uses; the names are what people read.
+  const svg = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`;
+  const ICONS = {
+    home: 'M3 11l9-8 9 8v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z',
+    orders: 'M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4zM3 6h18M16 10a4 4 0 0 1-8 0',
+    products: 'M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82zM7 7h.01',
+    inventory: 'M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5',
+    prices: 'M6 3h12M6 8h12M6 13l8.5 8M6 13h3c6.667 0 6.667-10 0-10',
+    categories: 'M3 3h7v7H3zM14 3h7v7h-7zM14 14h7v7h-7zM3 14h7v7H3z',
+    order: 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01',
+    themes: 'M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z',
+    site: 'M12 20h9M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4z',
+    settings: 'M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6',
+    delivery: 'M1 3h15v13H1zM16 8h4l3 3v5h-7zM5.5 21a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM18.5 21a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
+    activity: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 6v6l4 2',
+    guide: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3M12 17h.01'
+  };
+  const NAV = [
+    { group: 'Overview', items: [['home', 'Home']] },
+    { group: 'Selling', items: [['orders', 'Orders'], ['products', 'Products'], ['inventory', 'Stock'], ['prices', 'Prices'], ['categories', 'Categories'], ['order', 'Arrange products']] },
+    { group: 'Design', items: [['themes', 'Themes'], ['site', 'Homepage content']] },
+    { group: 'Store', items: [['settings', 'Store settings'], ['delivery', 'Delivery charges']] },
+    { group: 'More', items: [['activity', 'History'], ['guide', 'Help & guides']] }
+  ];
+  // The title and one sentence of explanation at the top of every screen.
+  const PAGES = {
+    home: ['Home', 'How your store is doing, and what to do next.'],
+    orders: ['Orders', 'Paid orders waiting to be packed and shipped. Mark an order shipped and the customer is emailed.'],
+    products: ['Products', 'Add products, change their details and photos, hide them or delete them.'],
+    inventory: ['Stock', 'How many of each product you have. Customers see “sold out” at zero.'],
+    prices: ['Prices', 'Change prices one at a time, or many at once.'],
+    categories: ['Categories', 'The filter buttons above your products, for example “Skincare” or “Gifts”.'],
+    order: ['Arrange products', 'Drag your products into the order customers will see them in.'],
+    themes: ['Themes', 'Choose how your store looks. Your products, prices and checkout stay exactly the same.'],
+    site: ['Homepage content', 'The words and pictures on your homepage. Open a card, change what you like and press its Save button.'],
+    settings: ['Store settings', 'Your store’s name and address, how you get paid, delivery and emails.'],
+    delivery: ['Delivery charges', 'What customers pay for delivery. Enter 0 for free delivery.'],
+    activity: ['History', 'Every stock and price change, with who made it and when.'],
+    guide: ['Help & guides', 'Short step-by-step guides for running your store.']
+  };
+
   function renderShell() {
     root.innerHTML = `
-      <div class="admin-tabs" role="tablist">
-        <button class="admin-tab" data-tab="setup">Get started</button>
-        <button class="admin-tab" data-tab="orders">Orders<span id="orderBadge"></span></button>
-        <button class="admin-tab" data-tab="inventory">Inventory</button>
-        <button class="admin-tab" data-tab="prices">Prices</button>
-        <button class="admin-tab" data-tab="products">Products &amp; photos</button>
-        <button class="admin-tab" data-tab="categories">Categories</button>
-        <button class="admin-tab" data-tab="order">Shop order</button>
-        <button class="admin-tab" data-tab="delivery">Delivery</button>
-        <button class="admin-tab" data-tab="settings">Settings</button>
-        <button class="admin-tab" data-tab="themes">Themes</button>
-        <button class="admin-tab" data-tab="site">Site content</button>
-        <button class="admin-tab" data-tab="activity">Activity</button>
-        <button class="admin-tab" data-tab="guide">Guide</button>
-      </div>
-      <div id="adminPanel"></div>`;
-    root.querySelectorAll('.admin-tab').forEach((b) => b.addEventListener('click', () => { tab = b.dataset.tab; renderTab(); }));
+      <div class="admin-layout">
+        <aside class="admin-side" aria-label="Admin menu">
+          <nav>
+            ${NAV.map((g) => `
+              <div class="admin-nav-group">
+                <span class="admin-nav-title">${esc(g.group)}</span>
+                ${g.items.map(([key, label]) => `
+                  <button type="button" class="admin-tab" data-tab="${key}" data-group="${esc(g.group)}" data-label="${esc(label)}">
+                    ${svg(ICONS[key])}<span class="admin-tab-label">${esc(label)}</span>${key === 'orders' ? '<b class="admin-pill" id="orderBadge" hidden></b>' : ''}
+                  </button>`).join('')}
+              </div>`).join('')}
+          </nav>
+        </aside>
+        <section class="admin-main">
+          <div class="admin-pagehead" id="adminHead"></div>
+          <div id="adminPanel"></div>
+        </section>
+      </div>`;
+    root.querySelectorAll('.admin-tab').forEach((b) => b.addEventListener('click', () => { tab = b.dataset.tab; renderTab({ top: true }); }));
     renderTab();
+    refreshOrderBadge();
   }
 
-  function renderTab() {
+  // The number of orders waiting to be shipped, on the Orders button (and in the phone menu).
+  async function refreshOrderBadge() {
+    try {
+      const ov = await api('GET', '/api/admin/overview');
+      const n = ov.orders.toShip;
+      const el = $('#orderBadge');
+      if (el) { el.textContent = n; el.hidden = !n; }
+    } catch (e) { /* the badge is a nicety */ }
+  }
+
+  function renderTab(opts = {}) {
+    if (!PAGES[tab]) tab = 'home';
     root.querySelectorAll('.admin-tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
-    ({ setup: renderSetup, orders: renderOrders, inventory: renderInventory, prices: renderPrices, products: renderProducts, categories: renderCategories, order: renderOrder, delivery: renderDelivery, settings: renderSettings, themes: renderThemes, site: renderSite, activity: renderActivity, guide: renderGuide })[tab]();
+    const [title, text] = PAGES[tab];
+    $('#adminHead').innerHTML = `<h1>${esc(tab === 'home' ? 'Welcome back' : title)}</h1><p>${esc(text)}</p>`;
+    try { history.replaceState(null, '', '#' + tab); } catch (e) { /* not important */ }
+    if (opts.top) window.scrollTo(0, 0);
+    ({ home: renderHome, orders: renderOrders, inventory: renderInventory, prices: renderPrices, products: renderProducts, categories: renderCategories, order: renderOrder, delivery: renderDelivery, settings: renderSettings, themes: renderThemes, site: renderSite, activity: renderActivity, guide: renderGuide })[tab]();
   }
 
   const thumb = (p) => p.image
@@ -1201,27 +1262,83 @@
     } catch (err) { fail(err); }
   }
 
-  // ---------- Get started: a checklist for a new store ----------
-  async function renderSetup() {
+  // ---------- Home: how the store is doing, and what to do next ----------
+  async function renderHome() {
     const panel = $('#adminPanel');
     panel.innerHTML = '<p class="cart-empty">Loading…</p>';
-    let s;
-    try { s = await api('GET', '/api/admin/setup'); } catch (err) { panel.innerHTML = ''; return fail(err); }
-    const pct = Math.round((s.done / s.steps.length) * 100);
+    let ov, setup;
+    try { [ov, setup] = await Promise.all([api('GET', '/api/admin/overview'), api('GET', '/api/admin/setup')]); }
+    catch (err) { panel.innerHTML = ''; return fail(err); }
+
+    const o = ov.orders, p = ov.products;
+    const pct = Math.round((setup.done / setup.steps.length) * 100);
+    const statusChip = (ord) => ord.status === 'refund_needed' ? '<span class="hm-chip bad">Refund needed</span>' : (ord.fulfilled ? '<span class="hm-chip ok">Shipped</span>' : '<span class="hm-chip warn">To ship</span>');
+
+    // things worth the owner's attention, most important first, each one click away from fixing it
+    const todo = [];
+    if (!ov.paymentsConnected) todo.push(['bad', 'Customers can’t pay you yet', 'Connect your Razorpay account so you can take orders.', 'settings', 'Connect payments']);
+    if (o.refundNeeded) todo.push(['bad', `${o.refundNeeded} paid order${o.refundNeeded === 1 ? ' needs' : 's need'} a refund`, 'The item sold out after the customer paid. Refund them in Razorpay.', 'orders', 'See orders']);
+    if (o.toShip) todo.push(['warn', `${o.toShip} order${o.toShip === 1 ? ' is' : 's are'} waiting to be shipped`, 'Pack them, then mark them shipped so the customer is emailed.', 'orders', 'Ship orders']);
+    if (!p.total) todo.push(['warn', 'You have no products yet', 'Add your first product so there is something to sell.', 'products', 'Add a product']);
+    if (p.outOfStock) todo.push(['warn', `${p.outOfStock} product${p.outOfStock === 1 ? ' is' : 's are'} sold out`, 'Customers see “sold out”. Update the stock when you have more.', 'inventory', 'Update stock']);
+    p.low.forEach((x) => todo.push(['info', `${x.name}: only ${x.available} left`, 'Running low.', 'inventory', 'Update stock']));
+
     panel.innerHTML = `
-      <div class="admin-card">
-        <h2>${s.complete ? 'Your store is ready 🎉' : 'Get your store live'}</h2>
-        <p class="admin-muted">${s.done} of ${s.steps.length} steps done.</p>
-        <div style="height:8px;background:var(--cream-dark);margin:12px 0 18px;"><div style="height:100%;width:${pct}%;background:var(--rust);transition:width .3s"></div></div>
-        ${s.steps.map((st, i) => `
-          <div style="display:flex;gap:14px;align-items:flex-start;padding:14px 0;border-top:1px solid var(--line);">
-            <span style="flex:none;width:26px;height:26px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:.8rem;${st.done ? 'background:var(--rust);color:#fff;' : 'border:2px solid var(--line);color:#8a8074;'}">${st.done ? '✓' : i + 1}</span>
-            <div style="flex:1;min-width:0;"><strong>${esc(st.title)}</strong><p class="admin-muted" style="margin-top:2px;">${esc(st.text)}</p></div>
-            <button type="button" class="btn-small" data-go="${esc(st.tab)}">${st.done ? 'Review' : 'Do this'}</button>
+      ${setup.complete ? '' : `
+      <div class="admin-card hm-setup">
+        <div class="hm-setup-head"><div><h2>Finish setting up your store</h2><p class="admin-muted">${setup.done} of ${setup.steps.length} steps done. Each step takes a minute or two.</p></div><strong class="hm-pct">${pct}%</strong></div>
+        <div class="hm-bar" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pct}%"></i></div>
+        ${setup.steps.map((st, i) => `
+          <div class="hm-step ${st.done ? 'done' : ''}">
+            <span class="hm-step-n">${st.done ? '✓' : i + 1}</span>
+            <div class="hm-step-text"><strong>${esc(st.title)}</strong><p class="admin-muted">${esc(st.text)}</p></div>
+            <button type="button" class="btn-small ${st.done ? 'btn-ghost' : ''}" data-go="${esc(st.tab)}">${st.done ? 'Review' : 'Do this'}</button>
           </div>`).join('')}
-        <p style="margin-top:18px;"><a class="btn-small" href="/index.html" target="_blank" rel="noopener" style="display:inline-block;text-decoration:none;">View your store</a></p>
+      </div>`}
+
+      <div class="hm-stats">
+        <button type="button" class="hm-stat" data-go="orders"><span class="hm-n ${o.toShip ? 'hot' : ''}">${o.toShip}</span><span class="hm-l">Orders to ship</span><span class="hm-s">${o.toShip ? 'Waiting for you' : 'All caught up'}</span></button>
+        <button type="button" class="hm-stat" data-go="orders"><span class="hm-n">${rupees(o.week.sales)}</span><span class="hm-l">Sales in the last 7 days</span><span class="hm-s">${o.week.count} order${o.week.count === 1 ? '' : 's'}${o.day.count ? ` · ${o.day.count} today` : ''}</span></button>
+        <button type="button" class="hm-stat" data-go="products"><span class="hm-n">${p.active}</span><span class="hm-l">Products on sale</span><span class="hm-s">${p.outOfStock ? `${p.outOfStock} sold out` : (p.total > p.active ? `${p.total - p.active} hidden` : 'All in stock')}</span></button>
+        <button type="button" class="hm-stat" data-go="orders"><span class="hm-n">${ov.customers}</span><span class="hm-l">Customer accounts</span><span class="hm-s">${o.allPaid} paid order${o.allPaid === 1 ? '' : 's'} so far</span></button>
+      </div>
+
+      <div class="hm-cols">
+        <div class="admin-card">
+          <h2>Needs your attention</h2>
+          ${todo.length ? todo.slice(0, 6).map(([kind, title, text, go, label]) => `
+            <div class="hm-todo ${kind}">
+              <span class="hm-dot" aria-hidden="true"></span>
+              <div><strong>${esc(title)}</strong><p class="admin-muted">${esc(text)}</p></div>
+              <button type="button" class="btn-small btn-ghost" data-go="${go}">${esc(label)}</button>
+            </div>`).join('') : '<p class="hm-clear"><span>✓</span> Nothing needs your attention right now.</p>'}
+        </div>
+        <div class="admin-card">
+          <h2>Latest orders</h2>
+          ${ov.latestOrders.length ? `
+            <div class="admin-table-wrap"><table class="admin-table hm-orders"><tbody>
+              ${ov.latestOrders.map((x) => `<tr><td><strong>#${x.id}</strong></td><td>${esc(x.customer)}<br><span class="admin-muted">${x.items} item${x.items === 1 ? '' : 's'}${x.paidAt ? ' · ' + new Date(x.paidAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : ''}</span></td><td class="hm-amt">${rupees(x.total)}</td><td>${statusChip(x)}</td></tr>`).join('')}
+            </tbody></table></div>
+            <p style="margin-top:12px;"><button type="button" class="btn-link" data-go="orders">See all orders →</button></p>`
+            : `<div class="hm-empty"><p><strong>No orders yet.</strong></p><p class="admin-muted">When someone buys, it shows up here. Share your store link to get your first order.</p></div>`}
+        </div>
+      </div>
+
+      <div class="admin-card hm-actions">
+        <h2>Quick actions</h2>
+        <div class="hm-action-row">
+          <button type="button" class="btn-small" data-go="products">Add a product</button>
+          <a class="btn-small btn-ghost" href="/index.html" target="_blank" rel="noopener">View your store ↗</a>
+          <button type="button" class="btn-small btn-ghost" id="hmCopy">Copy store link</button>
+          <button type="button" class="btn-small btn-ghost" data-go="themes">Change the look</button>
+        </div>
       </div>`;
-    panel.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => { tab = b.dataset.go; renderTab(); window.scrollTo(0, 0); }));
+
+    panel.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => { tab = b.dataset.go; renderTab({ top: true }); }));
+    $('#hmCopy').addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(ov.store.url); toast('Store link copied. Paste it anywhere to share.'); }
+      catch (e) { window.prompt('Copy your store link:', ov.store.url); }
+    });
   }
 
   // ---------- Danger zone: delete everything in the store ----------
@@ -1317,155 +1434,311 @@
     name.focus();
   }
 
-  // ---------- Settings: store name, domain and this store's own accounts ----------
-  // Each store connects its own Razorpay (payments), and optionally Delhivery
-  // (PIN-code delivery check) and an SMTP account (order emails). Secret values are
-  // never sent back here; a blank box means "keep what is saved".
-  async function renderSettings() {
+  // ---------- Store settings ----------
+  // Everything about how the store runs, in plain language. One card per topic: what it is for, whether it is set up,
+  // where to find the values, its OWN Save button, and (for the outside services) a Test connection button.
+  const STI = {
+    store: 'M3 9l1-5h16l1 5M3 9v11h18V9M3 9h18M9 20v-6h6v6',
+    pay: 'M2 5h20v14H2zM2 10h20M6 15h4',
+    truck: ICONS.delivery,
+    mail: 'M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM22 6l-10 7L2 6',
+    home: ICONS.home,
+    danger: 'M12 9v4M12 17h.01M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z'
+  };
+  const stOpen = new Set(); // the "advanced" sections the owner opened, remembered when the page redraws
+
+  async function renderSettings(opts = {}) {
     const panel = $('#adminPanel');
-    panel.innerHTML = '<p class="cart-empty">Loading…</p>';
+    const keepY = window.scrollY;
+    if (!opts.quiet) panel.innerHTML = '<p class="cart-empty">Loading…</p>';
     let s;
     try { s = await api('GET', '/api/admin/settings'); } catch (err) { panel.innerHTML = ''; return fail(err); }
     const f = s.fields;
-    const field = (key, label, opts = {}) => {
+
+    const payOk = f.razorpay_key_id.set && f.razorpay_key_secret.set;
+    const delOn = f.delhivery_token.set || s.usingPlatformDelhivery;
+    const ownMail = f.smtp_user.set && f.smtp_pass.set && f.email_from.set;
+    const mailOn = ownMail || s.usingPlatformEmail;
+
+    const help = (t) => (t ? `<p class="st-help">${t}</p>` : '');
+    // A text box. A secret that is already saved is shown as "Saved" with Replace / Remove, never as a blank box.
+    const field = (key, label, o = {}) => {
       const d = f[key];
-      const saved = d.set && d.secret;
-      return `<label class="site-field"><span class="site-label">${label}</span>
-        <input type="${d.secret ? 'password' : 'text'}" data-cfg="${key}" autocomplete="off" maxlength="200"
-          value="${d.secret ? '' : esc(d.value || '')}" placeholder="${saved ? 'Saved — leave blank to keep' : (opts.placeholder || '')}">
-        ${saved ? `<button type="button" class="btn-link" data-clear="${key}">Remove saved value</button>` : ''}</label>`;
+      const lab = `${esc(label)}${o.optional ? ' <em>(optional)</em>' : ''}`;
+      if (d.secret && d.set) {
+        return `<div class="st-field" data-field="${key}"><span class="st-label">${lab}</span>
+          <div class="st-saved"><span class="st-dots" aria-hidden="true">••••••••••••</span><span class="st-ok">✓ Saved</span>
+            <button type="button" class="btn-link" data-replace="${key}">Replace</button><button type="button" class="btn-link st-remove" data-remove="${key}">Remove</button></div>
+          <input class="st-input" type="password" data-cfg="${key}" autocomplete="new-password" maxlength="200" placeholder="Paste the new value here" aria-label="${esc(label)}" hidden>${help(o.help)}</div>`;
+      }
+      return `<div class="st-field" data-field="${key}"><label class="st-label" for="cfg_${key}">${lab}</label>
+        <input class="st-input" id="cfg_${key}" type="${d.secret ? 'password' : 'text'}" data-cfg="${key}" autocomplete="${d.secret ? 'new-password' : 'off'}" maxlength="200" placeholder="${esc(o.placeholder || '')}" value="${d.secret ? '' : esc(d.value || '')}">${help(o.help)}</div>`;
     };
+    const copy = (id, value) => `<div class="st-copy"><input class="st-input" id="${id}" type="text" readonly value="${esc(value)}" onfocus="this.select()"><button type="button" class="btn-small btn-ghost" data-copy="${id}">Copy</button></div>`;
+    const badge = (kind, text) => `<span class="st-badge ${kind}">${text}</span>`;
+    const details = (key, summary, inner) => `<details class="st-details" data-key="${key}" ${stOpen.has(key) ? 'open' : ''}><summary>${summary}</summary><div class="st-details-body">${inner}</div></details>`;
+    const card = (id, icon, title, sub, badgeHtml, body, foot) => `
+      <section class="st-card" id="st-${id}" data-card="${id}">
+        <div class="st-head"><span class="st-icon">${svg(STI[icon])}</span><div class="st-title"><h2>${title}</h2><p>${sub}</p></div>${badgeHtml}</div>
+        <div class="st-body">${body}</div>
+        ${foot ? `<div class="st-foot">${foot}<span class="st-msg" role="status" aria-live="polite"></span></div>` : ''}
+      </section>`;
+    const chip = (id, kind, label, text) => `<a class="st-chip ${kind}" href="#st-${id}" data-jump="${id}"><span class="st-dot"></span><span><strong>${label}</strong><small>${text}</small></span></a>`;
+
     panel.innerHTML = `
-      <div class="admin-card">
-        <h2>Store</h2>
-        <label class="site-field"><span class="site-label">Store name</span>
-          <input type="text" id="setName" maxlength="60" value="${esc(s.store.name)}"></label>
-        <label class="site-field"><span class="site-label">Your own domain (optional)</span>
-          <input type="text" id="setDomain" maxlength="253" value="${esc(s.store.customDomain)}" placeholder="shop.yourdomain.com"></label>
-        <p class="admin-muted">Your store is always available at its <strong>${esc(s.store.slug)}</strong> address. To use your own domain, add it here, point its DNS (a CNAME) to the platform, and add the domain to the hosting project.</p>
+      <div class="st-strip" role="navigation" aria-label="Jump to a section">
+        ${chip('payments', payOk ? 'ok' : 'bad', 'Payments', payOk ? 'Connected' : 'Not connected')}
+        ${chip('delivery', delOn ? 'ok' : 'opt', 'PIN-code check', delOn ? 'On' : 'Off (optional)')}
+        ${chip('email', mailOn ? 'ok' : 'opt', 'Order emails', ownMail ? 'Your own account' : (mailOn ? 'Sent for you' : 'Off'))}
+        ${chip('store', 'ok', 'Store address', s.store.customDomain ? 'Your own domain' : 'Free address')}
+        ${chip('homepage', s.homePage.isHome ? 'ok' : 'opt', 'Home page', s.homePage.isHome ? 'This store' : 'Not this store')}
       </div>
-      <div class="admin-card">
-        <h2>Payments — Razorpay</h2>
-        <p class="admin-muted">Customers pay into <strong>your</strong> Razorpay account. Without these keys your store can't take orders. Find them in Razorpay → Settings → API keys.</p>
-        ${field('razorpay_key_id', 'Key ID', { placeholder: 'rzp_live_…' })}
-        ${field('razorpay_key_secret', 'Key secret')}
-        ${field('razorpay_webhook_secret', 'Webhook secret (optional)')}
-        <p class="admin-muted">Optional but recommended: in Razorpay → Settings → Webhooks add <code>${esc(s.webhookUrl)}</code> with the events <em>payment.captured</em> and <em>order.paid</em>, and use the same secret here. It confirms payments even if a customer closes the tab.</p>
-      </div>
-      <div class="admin-card">
-        <h2>Delivery check — Delhivery (optional)</h2>
-        <p class="admin-muted">With a Delhivery token, checkout verifies that the customer's PIN code is deliverable and picks the delivery charge by state. Without one, every PIN code is accepted and the standard charge applies.</p>
-        ${field('delhivery_token', 'Delhivery API token')}
-      </div>
-      <div class="admin-card">
-        <h2>Order emails (optional)</h2>
-        <p class="admin-muted">Send order and shipping emails from your own SMTP account (for example Brevo). Leave empty to use the platform's sender, with your store name.</p>
-        ${field('smtp_host', 'SMTP host', { placeholder: 'smtp-relay.brevo.com' })}
-        ${field('smtp_port', 'SMTP port', { placeholder: '587' })}
-        ${field('smtp_user', 'SMTP login')}
-        ${field('smtp_pass', 'SMTP password')}
-        ${field('email_from', 'Send from', { placeholder: 'Your Store <you@yourdomain.com>' })}
-      </div>
-      <button type="button" class="btn-small" id="setSave">Save settings</button>
-      <div class="admin-card" style="margin-top:20px;" id="homeCard">
-        <h2>Home page of this site</h2>
-        ${s.homePage.isHome
-          ? `<p class="admin-muted">This store is what visitors see at <strong>${esc(s.homePage.url)}</strong>. The YouSellUp platform (sign-up and your stores) is still available at <strong>/platform.html</strong>, and the <em>My stores</em> link at the top of this admin goes there.</p>
-             <button type="button" class="btn-small btn-ghost" id="homeOff">Stop using this store as the home page</button>`
-          : s.homePage.taken
-            ? '<p class="admin-muted">Another store is the home page of this site, and only one store can be. This store is available at its own address. Its owner can release the home page in their Settings.</p>'
-            : `<p class="admin-muted">The home page of this site (<strong>${esc(s.homePage.url)}</strong>) is currently the YouSellUp platform. Make this store the home page and visitors will see it there instead. The platform moves to /platform.html.</p>
-               <button type="button" class="btn-small" id="homeOn">Use this store as the home page</button>`}
-      </div>
-      <div class="admin-card danger-zone" style="margin-top:34px;">
-        <h2>Danger zone</h2>
-        <p class="admin-muted">To change only how your store <em>looks</em>, use <strong>Themes \u2192 Reset to original look</strong>. The button below deletes your products, photos, categories, orders and homepage content (everyone\u2019s logins are kept) and starts the store again from empty. It asks for a backup, your store\u2019s name and your password.</p>
-        <button type="button" class="btn-small btn-danger" id="dzWipe">Delete everything in my store\u2026</button>
-      </div>`;
-    $('#dzWipe').addEventListener('click', wipeStoreDialog);
+
+      ${card('store', 'store', 'Your store', 'The name customers see, and the address they use to find you.', badge(s.store.customDomain ? 'ok' : 'opt', s.store.customDomain ? 'Own domain' : 'Free address'),
+        `<div class="st-field"><label class="st-label" for="st_name">Store name</label>
+          <input class="st-input" id="st_name" type="text" data-name maxlength="60" value="${esc(s.store.name)}">${help('Shown in the header, in emails to your customers and on receipts.')}</div>
+         <div class="st-field"><span class="st-label">Your store address</span>${copy('st_url', s.store.url)}${help('Share this link with your customers. It always works.')}</div>
+         <div class="st-field"><label class="st-label" for="st_domain">Your own domain <em>(optional)</em></label>
+          <input class="st-input" id="st_domain" type="text" data-domain maxlength="253" placeholder="shop.yourdomain.com" value="${esc(s.store.customDomain)}">
+          ${help('Use a web address you own instead of the free one.')}
+          ${details('domain', 'How do I use my own domain?', `<ol>
+            <li>Buy a domain from any domain seller (for example GoDaddy or Namecheap).</li>
+            <li>In that seller’s DNS settings, add a <strong>CNAME</strong> record that points your shop name (for example <code>shop</code>) to this platform.</li>
+            <li>Add the domain to the hosting project, then type it above and press Save.</li></ol>
+            <p>If you get stuck, your domain seller’s support can add the DNS record for you in a few minutes.</p>`)}</div>`,
+        '<button type="button" class="btn-small" data-save="store">Save store details</button>')}
+
+      ${card('payments', 'pay', 'Payments', 'Customers pay by card, UPI or netbanking, straight into <strong>your own</strong> Razorpay account.',
+        payOk ? badge('ok', '✓ Connected') : badge('bad', 'Not connected · needed to take orders'),
+        `${payOk ? '' : '<p class="st-callout">Until you add your Razorpay keys, your store can’t take orders. It only takes a minute.</p>'}
+         ${field('razorpay_key_id', 'Key ID', { placeholder: 'rzp_live_…', help: 'Starts with <code>rzp_live_</code> for real payments or <code>rzp_test_</code> for practice.' })}
+         ${field('razorpay_key_secret', 'Key secret', { help: 'Razorpay shows this only once, when you create the key. It is stored encrypted and never shown again.' })}
+         ${details('keys', 'Where do I find my keys?', `<ol>
+            <li>Log in at <a href="https://dashboard.razorpay.com/app/keys" target="_blank" rel="noopener">dashboard.razorpay.com → Account &amp; Settings → API keys</a>.</li>
+            <li>Press <strong>Generate Key</strong>. Use <strong>Live</strong> mode for real customers (or <strong>Test</strong> mode to practise).</li>
+            <li>Copy the <strong>Key ID</strong> and the <strong>Key secret</strong> into the boxes above, then press Save.</li>
+            <li>Press <strong>Test connection</strong> to check Razorpay accepts them.</li></ol>`)}
+         <div class="st-subhead">Confirm payments automatically <em>(recommended)</em></div>
+         ${help('If a customer pays and then closes the page, this still confirms their order. Set it up once in Razorpay → Settings → Webhooks.')}
+         <div class="st-field"><span class="st-label">Webhook address to give Razorpay</span>${copy('st_hook', s.webhookUrl)}${help('Choose the events <em>payment.captured</em> and <em>order.paid</em>.')}</div>
+         ${field('razorpay_webhook_secret', 'Webhook secret', { optional: true, help: 'The secret you chose for that webhook in Razorpay.' })}`,
+        `<button type="button" class="btn-small" data-save="payments">Save payment details</button><button type="button" class="btn-small btn-ghost" data-test="razorpay">Test connection</button>`)}
+
+      ${card('delivery', 'truck', 'Delivery', 'Check that a customer’s PIN code can be delivered to, and choose what delivery costs.',
+        delOn ? badge('ok', s.usingPlatformDelhivery ? '✓ On (shared account)' : '✓ PIN-code check on') : badge('opt', 'Optional · off'),
+        `<p class="st-help" style="margin-top:0;">With a Delhivery account connected, checkout confirms the customer’s PIN code is deliverable and picks the right delivery charge for their state. Without one, every PIN code is accepted and the standard charge applies. Either way works.</p>
+         ${field('delhivery_token', 'Delhivery API token', { optional: true, help: s.usingPlatformDelhivery ? 'You are currently using the platform’s shared Delhivery account. Add your own token to use yours instead.' : 'Your Delhivery account manager can give you this token.' })}
+         <p style="margin-top:16px;"><button type="button" class="btn-small btn-ghost" data-go-tab="delivery">Set delivery charges →</button> <span class="st-help" style="display:inline;">What customers pay for delivery.</span></p>`,
+        `<button type="button" class="btn-small" data-save="delivery">Save</button><button type="button" class="btn-small btn-ghost" data-test="delhivery">Test connection</button>`)}
+
+      ${card('email', 'mail', 'Order emails', 'Customers get a confirmation when they order, and an email with tracking details when you ship.',
+        ownMail ? badge('ok', '✓ Your own email account') : (mailOn ? badge('opt', 'Sent for you') : badge('warn', 'Off · no emails are sent')),
+        `<p class="st-help" style="margin-top:0;">${ownMail ? 'Emails are sent from your own email account.' : (mailOn ? 'Emails are sent for you from our shared address, with your store name as the sender. Nothing to set up.' : 'No email service is set up yet, so customers will not get emails. Connect an email account below.')}</p>
+         ${details('smtp', 'Use my own email account (advanced)', `
+           <p class="st-help" style="margin-top:0;">Emails then come from your own address, for example <em>orders@yourshop.com</em>. A free Brevo account works well: in Brevo go to <strong>SMTP &amp; API → SMTP</strong> to find these details.</p>
+           ${field('smtp_host', 'Email server (SMTP host)', { placeholder: 'smtp-relay.brevo.com' })}
+           ${field('smtp_port', 'Port', { placeholder: '587', help: 'Usually 587.' })}
+           ${field('smtp_user', 'Login', { help: 'Often your email address or an SMTP login from your email provider.' })}
+           ${field('smtp_pass', 'Password')}
+           ${field('email_from', 'Send emails from', { placeholder: 'Your Store <orders@yourshop.com>', help: 'The name and address customers see. The address must be one your email provider has verified.' })}`)}`,
+        `<button type="button" class="btn-small" data-save="email">Save email settings</button><button type="button" class="btn-small btn-ghost" data-test="smtp">Test connection</button>`)}
+
+      ${card('homepage', 'home', 'Home page of this site', 'Which store visitors see when they open the website’s main address.',
+        s.homePage.isHome ? badge('ok', '✓ This store') : (s.homePage.taken ? badge('opt', 'Another store') : badge('opt', 'Not set')),
+        s.homePage.isHome
+          ? `<p class="st-help" style="margin-top:0;">This store is what visitors see at <strong>${esc(s.homePage.url)}</strong>. The YouSellUp platform (sign-up and your stores) is still available at <strong>/platform.html</strong>, and the <em>My stores</em> link at the top of this page goes there.</p>`
+          : (s.homePage.taken
+            ? '<p class="st-help" style="margin-top:0;">Another store is the home page of this site, and only one store can be. This store is available at its own address. Its owner can release the home page in their settings.</p>'
+            : `<p class="st-help" style="margin-top:0;">The main address (<strong>${esc(s.homePage.url)}</strong>) currently shows the YouSellUp platform. Make this store the home page and visitors will see your store there instead. The platform moves to /platform.html.</p>`),
+        s.homePage.isHome ? '<button type="button" class="btn-small btn-ghost" id="homeOff">Stop using this store as the home page</button>'
+          : (s.homePage.taken ? '' : '<button type="button" class="btn-small" id="homeOn">Use this store as the home page</button>'))}
+
+      <details class="st-danger" data-key="danger" ${stOpen.has('danger') ? 'open' : ''}>
+        <summary>${svg(STI.danger)}<span>Danger zone</span></summary>
+        <div class="st-danger-body">
+          <p>To change only how your store <em>looks</em>, use <strong>Themes → Reset to original look</strong>.</p>
+          <p>The button below deletes your products, photos, categories, orders and homepage content, and starts the store again from empty. Everyone’s logins are kept. It asks for a backup, your store’s name and your password first.</p>
+          <button type="button" class="btn-small btn-danger" id="dzWipe">Delete everything in my store…</button>
+        </div>
+      </details>`;
+
+    // ---- behaviour ----
+    const cardOf = (el) => el.closest('.st-card');
+    const say = (card, kind, text) => { const m = card.querySelector('.st-msg'); m.className = 'st-msg ' + kind; m.textContent = text; };
+    panel.querySelectorAll('details[data-key]').forEach((d) => d.addEventListener('toggle', () => { if (d.open) stOpen.add(d.dataset.key); else stOpen.delete(d.dataset.key); }));
+    panel.querySelectorAll('[data-jump]').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); document.getElementById('st-' + a.dataset.jump).scrollIntoView({ behavior: 'smooth', block: 'start' }); }));
+    panel.querySelectorAll('[data-go-tab]').forEach((b) => b.addEventListener('click', () => { tab = b.dataset.goTab; renderTab({ top: true }); }));
+    panel.querySelectorAll('[data-copy]').forEach((b) => b.addEventListener('click', async () => {
+      const input = document.getElementById(b.dataset.copy);
+      try { await navigator.clipboard.writeText(input.value); } catch (e) { input.select(); document.execCommand('copy'); }
+      b.textContent = 'Copied ✓'; setTimeout(() => { b.textContent = 'Copy'; }, 1800);
+    }));
+    panel.querySelectorAll('[data-replace]').forEach((b) => b.addEventListener('click', () => {
+      const fld = b.closest('.st-field'); fld.querySelector('.st-saved').hidden = true;
+      const input = fld.querySelector('[data-cfg]'); input.hidden = false; input.focus();
+    }));
+    panel.querySelectorAll('[data-remove]').forEach((b) => b.addEventListener('click', () => {
+      const fld = b.closest('.st-field'); fld.dataset.removing = '1';
+      fld.querySelector('.st-saved').innerHTML = '<span class="st-removing">This will be removed when you press Save.</span> <button type="button" class="btn-link" data-undo>Undo</button>';
+      fld.querySelector('[data-undo]').addEventListener('click', () => { delete fld.dataset.removing; renderSettings({ quiet: true }); });
+    }));
+
+    // Each card saves only its own fields.
+    panel.querySelectorAll('[data-save]').forEach((btn) => btn.addEventListener('click', async () => {
+      const c = cardOf(btn);
+      const body = { config: {}, clear: [] };
+      const name = c.querySelector('[data-name]'), domain = c.querySelector('[data-domain]');
+      if (name) body.name = name.value;
+      if (domain) body.customDomain = domain.value;
+      c.querySelectorAll('[data-cfg]').forEach((i) => { if (!i.hidden && i.value.trim() !== '') body.config[i.dataset.cfg] = i.value.trim(); });
+      c.querySelectorAll('.st-field[data-removing]').forEach((fl) => body.clear.push(fl.dataset.field));
+      btn.disabled = true; say(c, '', 'Saving…');
+      try {
+        await api('PUT', '/api/admin/settings', body);
+        toast('Saved.');
+        await renderSettings({ quiet: true });
+        const again = document.getElementById('st-' + c.dataset.card);
+        if (again) say(again, 'ok', '✓ Saved');
+        window.scrollTo(0, keepY);
+      } catch (err) { btn.disabled = false; say(c, 'bad', err.message); }
+    }));
+
+    // Test connection: ask the server to try what is SAVED, so unsaved typing is flagged rather than silently ignored.
+    panel.querySelectorAll('[data-test]').forEach((btn) => btn.addEventListener('click', async () => {
+      const c = cardOf(btn);
+      const unsaved = [...c.querySelectorAll('[data-cfg]')].some((i) => !i.hidden && i.value.trim() !== '') || c.querySelector('.st-field[data-removing]');
+      if (unsaved) return say(c, 'warn', 'You have changes that are not saved yet. Press Save first, then test.');
+      btn.disabled = true; say(c, '', 'Testing…');
+      try {
+        const r = await api('POST', '/api/admin/settings/test', { service: btn.dataset.test });
+        say(c, r.ok ? 'ok' : 'bad', (r.ok ? '✓ ' : '✗ ') + r.message);
+      } catch (err) { say(c, 'bad', err.message); }
+      btn.disabled = false;
+    }));
+
     for (const [id, use] of [['#homeOn', true], ['#homeOff', false]]) {
       const b = $(id);
       if (b) b.addEventListener('click', async () => {
         try {
           await api('POST', '/api/admin/home-page', { use });
           toast(use ? 'This store is now the home page of the site.' : 'The home page of the site is the platform again.');
-          renderSettings();
+          renderSettings({ quiet: true });
         } catch (err) { fail(err); }
       });
     }
-    const clear = new Set();
-    panel.querySelectorAll('[data-clear]').forEach((b) => b.addEventListener('click', () => {
-      clear.add(b.dataset.clear);
-      const input = panel.querySelector(`[data-cfg="${b.dataset.clear}"]`);
-      input.placeholder = 'Will be removed when you save';
-      b.remove();
-    }));
-    $('#setSave').addEventListener('click', async () => {
-      const config = {};
-      panel.querySelectorAll('[data-cfg]').forEach((i) => { if (i.value.trim() !== '') config[i.dataset.cfg] = i.value.trim(); });
-      try {
-        await api('PUT', '/api/admin/settings', { name: $('#setName').value, customDomain: $('#setDomain').value, config, clear: [...clear] });
-        toast('Settings saved.');
-        renderSettings();
-      } catch (err) { fail(err); }
-    });
+    $('#dzWipe').addEventListener('click', wipeStoreDialog);
+    if (opts.quiet) window.scrollTo(0, keepY);
   }
 
-  // ---------- Site content: edit homepage text and images ----------
+  // ---------- Homepage content: the words and pictures on the homepage ----------
+  // One card per part of the homepage. Every text box shows what the page says now (or will say, if nothing is saved),
+  // so people edit rather than stare at an empty box. Each card has its own Save; pictures save as soon as they are uploaded.
+  const COLOR_PRESETS = ['#7d5fbf', '#e11d48', '#ea580c', '#ca8a04', '#16a34a', '#0891b2', '#2563eb', '#111111'];
+
   async function renderSite() {
     const panel = $('#adminPanel');
-    panel.innerHTML = '<p class="cart-empty">Loading\u2026</p>';
+    const keepY = window.scrollY;
+    panel.innerHTML = '<p class="cart-empty">Loading…</p>';
     let data;
     try { data = await api('GET', '/api/admin/site-content'); } catch (err) { panel.innerHTML = ''; return fail(err); }
-    const groups = [...new Set(data.fields.map((f) => f.group))];
-    const field = (f) => {
-      if (f.type === 'image') {
-        const url = data.images[f.key];
-        return `<div class="site-field" data-key="${f.key}">
-          <span class="site-label">${esc(f.label)}</span>
-          <div class="site-img">${url ? `<img src="${esc(url)}" alt="">` : '<span class="admin-muted">Using the built-in image</span>'}</div>
-          <label class="btn-small btn-ghost admin-upload">${url ? 'Replace' : 'Upload'} image
-            <input type="file" accept="image/jpeg,image/png,image/webp" data-site-upload hidden></label>
-          ${url ? '<button type="button" class="btn-small btn-ghost" data-site-reset>Use built-in image</button>' : ''}
-        </div>`;
-      }
-      const v = esc(data.texts[f.key] || '');
-      const input = f.type === 'textarea'
-        ? `<textarea data-site-text="${f.key}" rows="4" maxlength="${f.max}" placeholder="Built-in text">${v}</textarea>`
-        : `<input type="text" data-site-text="${f.key}" maxlength="${f.max}" placeholder="Built-in text" value="${v}">`;
-      return `<label class="site-field"><span class="site-label">${esc(f.label)}</span>${input}</label>`;
-    };
-    panel.innerHTML = `
-      <div class="admin-card">
-        <h2>Site content</h2>
-        <p class="admin-muted">Change the homepage text and images. Leave a text box empty to keep the built-in wording. Text changes are saved with <strong>Save text</strong>; images save as soon as you upload them.</p>
-        <form id="siteForm">
-          ${groups.map((g) => `<h3 class="site-group">${esc(g)}</h3>${data.fields.filter((f) => f.group === g).map(field).join('')}`).join('')}
-          <button type="submit" class="btn-small">Save text</button>
-        </form>
-      </div>`;
+    const fillStore = (t) => String(t || '').replace('{store}', data.storeName);
+    const byGroup = (g) => data.fields.filter((f) => f.group === g.name);
+    const help = (t) => (t ? `<p class="st-help">${esc(t)}</p>` : '');
 
-    $('#siteForm').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const values = {};
-      panel.querySelectorAll('[data-site-text]').forEach((el) => { values[el.dataset.siteText] = el.value; });
-      try { await api('PUT', '/api/admin/site-content', { values }); toast('Saved. The homepage now shows your changes.'); } catch (err) { fail(err); }
+    const imageField = (f) => {
+      const url = data.images[f.key];
+      return `<div class="hc-image" data-key="${f.key}">
+        <div class="hc-thumb ${f.key === 'logo_image' ? 'logo' : ''}">${url ? `<img src="${esc(url)}" alt="${esc(f.label)}">` : '<span>No picture yet.<br>Your theme’s own design is shown.</span>'}</div>
+        <div class="hc-image-info"><strong>${esc(f.label)}</strong>${help(f.help)}
+          <div class="hc-image-actions">
+            <label class="btn-small admin-upload">${url ? 'Replace picture' : 'Upload a picture'}<input type="file" accept="image/jpeg,image/png,image/webp" data-site-upload hidden></label>
+            ${url ? '<button type="button" class="btn-small btn-ghost" data-site-reset>Remove</button>' : ''}
+          </div></div></div>`;
+    };
+    const colorField = (f) => {
+      const v = data.texts[f.key] || '';
+      return `<div class="st-field hc-color" data-colorfield>
+        <span class="st-label">${esc(f.label)}</span>
+        <div class="hc-color-row">
+          <input type="color" class="hc-picker" value="${esc(v || '#7d5fbf')}" aria-label="Pick a colour">
+          <input type="hidden" data-site-text="${f.key}" value="${esc(v)}">
+          <span class="hc-color-state">${v ? esc(v) : 'Using your theme’s colour'}</span>
+          <button type="button" class="btn-link" data-color-reset ${v ? '' : 'hidden'}>Use my theme’s colour</button>
+        </div>
+        <div class="hc-swatches" role="group" aria-label="Suggested colours">${COLOR_PRESETS.map((c) => `<button type="button" class="hc-swatch ${c === v ? 'on' : ''}" data-swatch="${c}" style="background:${c}" aria-label="Use ${c}" title="${c}"></button>`).join('')}</div>
+        ${help(f.help)}</div>`;
+    };
+    const textField = (f) => {
+      const v = data.texts[f.key] || '';
+      const def = fillStore(f.default);
+      const input = f.type === 'textarea'
+        ? `<textarea class="st-input" id="hc_${f.key}" data-site-text="${f.key}" rows="3" maxlength="${f.max}" placeholder="${esc(def)}">${esc(v)}</textarea>`
+        : `<input class="st-input" id="hc_${f.key}" type="text" data-site-text="${f.key}" maxlength="${f.max}" placeholder="${esc(def)}" value="${esc(v)}">`;
+      return `<div class="st-field"><label class="st-label" for="hc_${f.key}">${esc(f.label)}</label>${input}
+        <div class="hc-under">${help(f.help)}<span class="hc-count" data-count-for="hc_${f.key}" data-max="${f.max}"></span></div>
+        ${def ? `<p class="hc-default">If left empty, visitors see: <em>${esc(def)}</em></p>` : ''}</div>`;
+    };
+    const field = (f) => (f.type === 'image' ? imageField(f) : (f.key === 'brand_color' ? colorField(f) : textField(f)));
+
+    panel.innerHTML = `
+      <div class="hc-top">
+        <p class="admin-muted">Changes appear on your store straight away (visitors may need to refresh). Leave a text box empty to use the standard wording shown under it.</p>
+        <a class="btn-small btn-ghost" href="/index.html" target="_blank" rel="noopener">See my store ↗</a>
+      </div>
+      ${data.groups.map((g, i) => {
+        const fields = byGroup(g);
+        const hasText = fields.some((f) => f.type !== 'image');
+        return `<section class="st-card hc-card" data-card="${esc(g.name)}">
+          <div class="st-head"><span class="st-icon hc-num">${i + 1}</span><div class="st-title"><h2>${esc(g.name)}</h2><p>${esc(g.text)}</p></div></div>
+          <div class="st-body">${fields.map(field).join('')}</div>
+          ${hasText ? `<div class="st-foot"><button type="button" class="btn-small" data-save-card>Save ${esc(g.name.toLowerCase())}</button><span class="st-msg" role="status" aria-live="polite"></span></div>` : ''}
+        </section>`;
+      }).join('')}`;
+
+    // live "42 / 80" counters
+    const count = (el) => { const c = panel.querySelector(`[data-count-for="${el.id}"]`); if (c) c.textContent = `${el.value.length} / ${c.dataset.max}`; };
+    panel.querySelectorAll('.st-input[data-site-text]').forEach((el) => { count(el); el.addEventListener('input', () => count(el)); });
+
+    // accent colour: picker, swatches, reset
+    panel.querySelectorAll('[data-colorfield]').forEach((box) => {
+      const hidden = box.querySelector('[data-site-text]'), picker = box.querySelector('.hc-picker'), state = box.querySelector('.hc-color-state'), reset = box.querySelector('[data-color-reset]');
+      const set = (v) => {
+        hidden.value = v; if (v) picker.value = v;
+        state.textContent = v || 'Using your theme’s colour'; reset.hidden = !v;
+        box.querySelectorAll('.hc-swatch').forEach((s) => s.classList.toggle('on', s.dataset.swatch === v));
+      };
+      picker.addEventListener('input', () => set(picker.value));
+      box.querySelectorAll('[data-swatch]').forEach((s) => s.addEventListener('click', () => set(s.dataset.swatch)));
+      reset.addEventListener('click', () => set(''));
     });
+
+    panel.querySelectorAll('[data-save-card]').forEach((btn) => btn.addEventListener('click', async () => {
+      const c = btn.closest('.hc-card'), msg = c.querySelector('.st-msg');
+      const values = {};
+      c.querySelectorAll('[data-site-text]').forEach((el) => { values[el.dataset.siteText] = el.value; });
+      btn.disabled = true; msg.className = 'st-msg'; msg.textContent = 'Saving…';
+      try {
+        await api('PUT', '/api/admin/site-content', { values });
+        msg.className = 'st-msg ok'; msg.textContent = '✓ Saved. Your homepage now shows this.';
+        toast('Saved. Your homepage now shows your changes.');
+      } catch (err) { msg.className = 'st-msg bad'; msg.textContent = err.message; }
+      btn.disabled = false;
+    }));
     panel.querySelectorAll('[data-site-upload]').forEach((input) => input.addEventListener('change', async () => {
-      const key = input.closest('.site-field').dataset.key;
+      const key = input.closest('.hc-image').dataset.key;
       const file = input.files[0];
       if (!file) return;
       try {
         const prepared = await preparePhotos([file]);
         if (!prepared.length) return;
-        toast('Uploading\u2026');
+        toast('Uploading…');
         await api('POST', `/api/admin/site-image/${key}`, { data: await blobToBase64(prepared[0].blob) });
-        toast('Image updated.');
-        renderSite();
+        toast('Picture updated.');
+        await renderSite(); window.scrollTo(0, keepY);
       } catch (err) { if (err.message !== 'cancelled') fail(err); }
     }));
     panel.querySelectorAll('[data-site-reset]').forEach((b) => b.addEventListener('click', async () => {
-      try { await api('DELETE', `/api/admin/site-image/${b.closest('.site-field').dataset.key}`); toast('Back to the built-in image.'); renderSite(); } catch (err) { fail(err); }
+      try { await api('DELETE', `/api/admin/site-image/${b.closest('.hc-image').dataset.key}`); toast('Picture removed.'); await renderSite(); window.scrollTo(0, keepY); } catch (err) { fail(err); }
     }));
   }
 
@@ -1685,7 +1958,7 @@
     let data;
     try { data = await api('GET', `/api/admin/orders?filter=${orderFilter}`); } catch (err) { return fail(err); }
     const { orders, counts } = data;
-    $('#orderBadge').textContent = counts.unfulfilled ? ` (${counts.unfulfilled})` : '';
+    { const b = $('#orderBadge'); if (b) { b.textContent = counts.unfulfilled; b.hidden = !counts.unfulfilled; } }
     const when = (t) => esc(new Date(t).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }));
 
     const card = (o) => `
@@ -1814,8 +2087,9 @@
     });
     try {
       await loadProducts();
-      // A store that isn't set up yet opens on its checklist; a finished one on its orders.
-      try { tab = (await api('GET', '/api/admin/setup')).complete ? 'orders' : 'setup'; } catch (e) { /* fall back to orders */ }
+      // open on the screen named in the address (for example #orders), otherwise on Home
+      const wanted = location.hash.slice(1);
+      tab = PAGES[wanted] ? wanted : 'home';
       renderShell();
     } catch (err) {
       showMessage(`<p class="auth-error show">${esc(err.message)}</p>`);

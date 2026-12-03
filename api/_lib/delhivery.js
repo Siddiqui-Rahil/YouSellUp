@@ -57,4 +57,18 @@ async function checkPincode(pin) {
   }
 }
 
-module.exports = { checkPincode, hasToken };
+// Does this token work? Asks Delhivery about one well-known PIN code, bypassing the cache (which is about PIN codes,
+// not tokens, and would hide a bad token). → { ok } or { ok: false, reason }.
+async function verifyToken(token) {
+  try {
+    const res = await request('https://track.delhivery.com/c/api/pin-codes/json/?filter_codes=400001',
+      { headers: { Accept: 'application/json', Authorization: `Token ${token}` }, timeoutMs: 8000 });
+    if (res.status === 401 || res.status === 403) return { ok: false, reason: 'rejected' };
+    if (!res.ok) return { ok: false, reason: 'unavailable' };
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, reason: 'unavailable' };
+  }
+}
+
+module.exports = { checkPincode, hasToken, verifyToken };

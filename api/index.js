@@ -19,12 +19,12 @@ const rateLimit = require('express-rate-limit');
 const { sql, query, transaction } = require('./_lib/db');
 const PgSessionStore = require('./_lib/pgSessionStore');
 const { getProduct, getProducts, getProductBySlug, listCatalog, listAll } = require('./_lib/catalog');
-const { sendOrderConfirmation, sendShippedEmail } = require('./_lib/email');
-const { checkPincode, hasToken } = require('./_lib/delhivery');
+const { sendOrderConfirmation, sendShippedEmail, verifySmtp } = require('./_lib/email');
+const { checkPincode, hasToken, verifyToken } = require('./_lib/delhivery');
 const { runWith, companyId, currentCompany, resolveHost, getConfig, saveConfig, forgetCompany, platformDomain, platformUrl, pathMode, STORE_COOKIE, findCompanyBySlug, validateSlug, CONFIG_FIELDS } = require('./_lib/tenant');
 const registerPlatform = require('./_lib/platform');
 const themes = require('./_lib/themes');
-const { FIELDS: CMS_FIELDS, BY_KEY: CMS_BY_KEY } = require('./_lib/cms');
+const { FIELDS: CMS_FIELDS, BY_KEY: CMS_BY_KEY, GROUPS: CMS_GROUPS } = require('./_lib/cms');
 const { shippingForStateCode, getShippingCharges, saveShippingCharges, MAX_CHARGE } = require('./_lib/shipping');
 const Razorpay = require('razorpay');
 const { isEmptyAddress, parseAddress, serializeAddress, addressParts, formatAddress, STATE_BY_CODE } = require('./_lib/address');
@@ -2159,6 +2159,83 @@ app.post('/api/admin/wipe', authLimiter, requireAdmin, requireCsrf, ah(async (re
   });
 }));
 
+// The address customers use for THIS store (path mode: <site>/s/<slug>; otherwise the host the admin was opened on).
+const ownStoreUrl = (req) => (pathMode() ? `${req.protocol}://${req.get('host')}/s/${currentCompany().slug}` : `${req.protocol}://${req.get('host')}`);
+
+// ---- Dashboard (admin → Home) ----
+// One request for everything the Home screen shows, all for this store only.
+app.get('/api/admin/overview', requireAdmin, ah(async (req, res) => {
+  const cid = companyId();
+  const one = async (text) => (await query(text, [cid])).rows[0];
+  const [orders, stock, low, customers, latest, cfg] = await Promise.all([
+    one(`SELECT count(*) FILTER (WHERE status = 'paid' AND NOT fulfilled)::int AS to_ship,
+                count(*) FILTER (WHERE status = 'refund_needed')::int AS refund_needed,
+                count(*) FILTER (WHERE status = 'paid' AND paid_at > now() - interval '7 days')::int AS week_orders,
+                COALESCE(sum(total) FILTER (WHERE status = 'paid' AND paid_at > now() - interval '7 days'), 0)::float AS week_sales,
+                count(*) FILTER (WHERE status = 'paid' AND paid_at > now() - interval '1 day')::int AS day_orders,
+                COALESCE(sum(total) FILTER (WHERE status = 'paid' AND paid_at > now() - interval '1 day'), 0)::float AS day_sales,
+                count(*) FILTER (WHERE status = 'paid')::int AS all_paid
+           FROM orders WHERE company_id = $1`),
+    one(`SELECT count(*)::int AS total, count(*) FILTER (WHERE p.active)::int AS active,
+                count(*) FILTER (WHERE p.active AND COALESCE(i.quantity, 0) - COALESCE(i.reserved, 0) <= 0)::int AS out_of_stock
+           FROM products p LEFT JOIN inventory i ON i.product_id = p.sku AND i.company_id = p.company_id WHERE p.company_id = $1`),
+    query(`SELECT p.product_name AS name, p.sku, COALESCE(i.quantity, 0) - COALESCE(i.reserved, 0) AS available
+             FROM products p LEFT JOIN inventory i ON i.product_id = p.sku AND i.company_id = p.company_id
+            WHERE p.company_id = $1 AND p.active AND COALESCE(i.quantity, 0) - COALESCE(i.reserved, 0) BETWEEN 1 AND 3
+            ORDER BY available, p.product_name LIMIT 6`, [cid]),
+    one('SELECT count(*)::int AS n FROM users WHERE company_id = $1 AND NOT is_admin'),
+    query(`SELECT o.id, o.total::float AS total, o.status, o.paid_at, o.fulfilled, o.items, COALESCE(u.name, o.guest_name) AS customer
+             FROM orders o LEFT JOIN users u ON u.id = o.user_id
+            WHERE o.company_id = $1 AND o.status IN ('paid', 'refund_needed') ORDER BY o.created_at DESC LIMIT 5`, [cid]),
+    getConfig()
+  ]);
+  res.json({
+    store: { name: currentCompany().name, url: ownStoreUrl(req) },
+    paymentsConnected: !!(cfg.razorpay_key_id && cfg.razorpay_key_secret),
+    orders: { toShip: orders.to_ship, refundNeeded: orders.refund_needed, week: { count: orders.week_orders, sales: orders.week_sales }, day: { count: orders.day_orders, sales: orders.day_sales }, allPaid: orders.all_paid },
+    products: { total: stock.total, active: stock.active, outOfStock: stock.out_of_stock, low: low.rows },
+    customers: customers.n,
+    latestOrders: latest.rows.map((o) => {
+      let items = 0; try { items = JSON.parse(o.items).reduce((n, i) => n + (i.qty || 1), 0); } catch (e) { /* unreadable: leave 0 */ }
+      return { id: o.id, customer: o.customer || 'Guest', total: o.total, status: o.status, paidAt: o.paid_at, fulfilled: o.fulfilled, items };
+    })
+  });
+}));
+
+// "Test connection" for the optional services. Each answers in plain words and never echoes a secret.
+app.post('/api/admin/settings/test', authLimiter, requireAdmin, requireCsrf, ah(async (req, res) => {
+  const service = req.body && req.body.service;
+  const cfg = await getConfig();
+  if (service === 'razorpay') {
+    const rz = await razorpayClient();
+    if (!rz) return res.json({ ok: false, message: 'Add your Key ID and Key secret first, then save them.' });
+    try {
+      await rz.orders.all({ count: 1 });
+      return res.json({ ok: true, message: 'Connected. Razorpay accepted your keys.' });
+    } catch (err) {
+      if (err && (err.statusCode === 401 || err.statusCode === 403)) {
+        return res.json({ ok: false, message: 'Razorpay did not accept these keys. Check the Key ID and Key secret were copied exactly, and that both come from the same mode (test or live).' });
+      }
+      return res.json({ ok: false, message: 'Could not reach Razorpay just now. Please try again in a minute.' });
+    }
+  }
+  if (service === 'delhivery') {
+    const token = cfg.delhivery_token || process.env.DELHIVERY_TOKEN;
+    if (!token) return res.json({ ok: false, message: 'Add your Delhivery API token first, then save it.' });
+    const r = await verifyToken(token);
+    return res.json(r.ok ? { ok: true, message: 'Connected. Delhivery accepted your token, so customers\\u2019 PIN codes will be checked.' }
+      : { ok: false, message: r.reason === 'rejected' ? 'Delhivery did not accept this token. Check it was copied exactly.' : 'Could not reach Delhivery just now. Please try again in a minute.' });
+  }
+  if (service === 'smtp') {
+    const r = await verifySmtp();
+    if (r.ok) return res.json({ ok: true, message: r.source === 'own' ? 'Connected. Your email account accepted the login.' : 'Order emails are sent by the platform, with your store name as the sender.' });
+    return res.json({ ok: false, message: r.reason === 'not-set' ? 'Fill in the email login, password and sender address first, then save.'
+      : r.reason === 'rejected' ? 'The email account did not accept this login. Check the login and password.'
+      : 'Could not connect to that email server. Check the host and port.' });
+  }
+  return bad(res, 'Unknown service.');
+}));
+
 // ---- Home page of the site (admin → Settings → Home page) ----
 // One store at a time can be what visitors see at the site's home address (https://<site>/). The first store to
 // finish setup gets it automatically (see platform.js); here the owner can release it, or claim it when it is free.
@@ -2190,11 +2267,11 @@ app.get('/api/admin/setup', requireAdmin, ah(async (req, res) => {
   ]);
   const cfg = await getConfig();
   const steps = [
-    { key: 'product', tab: 'products', done: prod.rows[0].n > 0, title: 'Add your first product', text: 'Give it a name, price and photos under Products & photos.' },
-    { key: 'stock', tab: 'inventory', done: stock.rows.length > 0, title: 'Put stock on the shelf', text: 'Products with no stock show as sold out. Set the quantity under Inventory.' },
-    { key: 'delivery', tab: 'delivery', done: shipping.rows.length > 0, title: 'Set your delivery charges', text: 'Choose what customers pay for delivery (0 for free delivery).' },
-    { key: 'payments', tab: 'settings', done: !!(cfg.razorpay_key_id && cfg.razorpay_key_secret), title: 'Connect your payment account', text: 'Add your Razorpay keys under Settings so customers can pay you. Until then your store can\'t take orders.' },
-    { key: 'brand', tab: 'site', done: brand.rows.length > 0, title: 'Make it yours', text: 'Upload a logo and pick an accent colour, then edit your homepage text under Site content.' }
+    { key: 'product', tab: 'products', done: prod.rows[0].n > 0, title: 'Add your first product', text: 'Give it a name, price and photos under Products.' },
+    { key: 'stock', tab: 'inventory', done: stock.rows.length > 0, title: 'Put stock on the shelf', text: 'Products with no stock show as sold out. Set the quantity under Stock.' },
+    { key: 'delivery', tab: 'delivery', done: shipping.rows.length > 0, title: 'Set your delivery charges', text: 'Choose what customers pay for delivery (0 for free delivery) under Delivery charges.' },
+    { key: 'payments', tab: 'settings', done: !!(cfg.razorpay_key_id && cfg.razorpay_key_secret), title: 'Connect your payment account', text: 'Add your Razorpay keys under Store settings so customers can pay you. Until then your store can\'t take orders.' },
+    { key: 'brand', tab: 'site', done: brand.rows.length > 0, title: 'Make it yours', text: 'Upload a logo and pick an accent colour, then edit your homepage words under Homepage content.' }
   ];
   res.json({ steps, complete: steps.every((s) => s.done), done: steps.filter((s) => s.done).length });
 }));
@@ -2215,7 +2292,10 @@ app.get('/api/admin/settings', requireAdmin, ah(async (req, res) => {
   const row = (await query('SELECT name, slug, custom_domain FROM companies WHERE id = $1', [c.id])).rows[0];
   const hp = (await query('SELECT (SELECT is_primary FROM companies WHERE id = $1) AS mine, EXISTS (SELECT 1 FROM companies WHERE is_primary AND id <> $1) AS taken', [c.id])).rows[0];
   res.json({
-    store: { name: row.name, slug: row.slug, customDomain: row.custom_domain || '' },
+    store: { name: row.name, slug: row.slug, customDomain: row.custom_domain || '', url: ownStoreUrl(req) },
+    // which optional services have something saved, so the page can show what is connected
+    usingPlatformDelhivery: !cfg.delhivery_token && !!process.env.DELHIVERY_TOKEN,
+    usingPlatformEmail: !(cfg.smtp_user && cfg.smtp_pass && cfg.email_from) && !!(process.env.SMTP_USER && process.env.SMTP_PASS && process.env.EMAIL_FROM),
     homePage: { isHome: !!hp.mine, taken: !!hp.taken, url: `${req.protocol}://${req.get('host')}/` },
     fields,
     webhookUrl: `${req.protocol}://${req.get('host')}/api/razorpay-webhook`
@@ -2287,7 +2367,7 @@ app.get('/api/site-image/:key', ah(async (req, res) => {
 }));
 
 app.get('/api/admin/site-content', requireAdmin, ah(async (req, res) => {
-  res.json({ fields: CMS_FIELDS, ...siteContentView((await query(SITE_ROWS, [companyId()])).rows) });
+  res.json({ fields: CMS_FIELDS, groups: CMS_GROUPS, storeName: currentCompany().name, ...siteContentView((await query(SITE_ROWS, [companyId()])).rows) });
 }));
 
 // Save text fields: { values: { key: "text" } }. An empty string puts the built-in text back.

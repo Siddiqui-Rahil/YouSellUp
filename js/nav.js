@@ -43,11 +43,20 @@
     links.innerHTML = '';
     // Admin: the tabs (Orders, Inventory …) are too wide for a phone, so they live here.
     const tabs = [...document.querySelectorAll('.admin-tab')];
+    let lastGroup = '';
     tabs.forEach((tab) => {
+      if (tab.dataset.group && tab.dataset.group !== lastGroup) {
+        lastGroup = tab.dataset.group;
+        const h = document.createElement('div');
+        h.className = 'drawer-group';
+        h.textContent = lastGroup;
+        links.appendChild(h);
+      }
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'drawer-link' + (tab.classList.contains('active') ? ' active' : '');
-      b.textContent = tab.textContent.trim();
+      const badge = tab.querySelector('.admin-pill');
+      b.textContent = (tab.dataset.label || tab.textContent.trim()) + (badge && !badge.hidden ? ` (${badge.textContent})` : '');
       b.addEventListener('click', () => { close(false); tab.click(); });
       links.appendChild(b);
     });

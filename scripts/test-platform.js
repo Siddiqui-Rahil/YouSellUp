@@ -201,6 +201,38 @@ const server = http.createServer(app).listen(0, async () => {
     await A.call('PUT', '/api/admin/shipping', { reduced: 11, standard: 22 });
     r = await B.call('GET', '/api/admin/shipping'); ok(r.json.reduced === 80 && r.json.standard === 120, "B keeps its own delivery charges");
 
+    section('Admin dashboard and settings');
+    const pubA0 = mk(`${SA}.ys.test`);
+    r = await pubA0.call('GET', '/api/admin/overview'); ok(r.status === 401, 'the dashboard needs a login');
+    r = await C1.call('GET', '/api/admin/overview'); ok(r.status === 403, 'a customer cannot open the dashboard');
+    r = await A.call('GET', '/api/admin/overview'); ok(r.status === 200 && r.json.products.total === 1 && r.json.orders.toShip === 0 && r.json.customers === 1 && r.json.paymentsConnected === false && r.json.latestOrders.length === 0, 'a store with one product, one customer and no orders shows exactly that');
+    const uidSam = (await query("SELECT id FROM users WHERE company_id = $1 AND email = 'sam@test.dev'", [idA])).rows[0].id;
+    const dashOrder = async (tag, status, fulfilled, daysAgo) => (await query(
+      `INSERT INTO orders (company_id, user_id, items, total, shipping, address, status, phone, razorpay_order_id, razorpay_payment_id, paid_at, created_at, fulfilled)
+       VALUES ($1, $2, '[{"qty":2,"name":"Widget"}]', 110, 10, 'Somewhere', $3, '9876543210', $4, $5, now() - ($6 || ' days')::interval, now() - ($6 || ' days')::interval, $7) RETURNING id`,
+      [idA, uidSam, status, 'dash_o_' + tag + run, 'dash_p_' + tag + run, String(daysAgo), fulfilled])).rows[0].id;
+    await dashOrder('a', 'paid', false, 0); await dashOrder('b', 'paid', true, 3); await dashOrder('c', 'paid', false, 20); await dashOrder('d', 'refund_needed', false, 1);
+    r = await A.call('GET', '/api/admin/overview');
+    ok(r.json.orders.toShip === 2 && r.json.orders.refundNeeded === 1 && r.json.orders.week.count === 2 && r.json.orders.week.sales === 220 && r.json.orders.day.count === 1 && r.json.orders.allPaid === 3, 'orders to ship, refunds, this week\'s sales and today are counted correctly (2 to ship, 1 refund, 2 sales / 220 this week)');
+    ok(r.json.latestOrders.length === 4 && r.json.latestOrders[0].customer === 'Sam' && r.json.latestOrders[0].items === 2, 'the latest orders list shows who ordered and how many items');
+    r = await B.call('GET', '/api/admin/overview'); ok(r.json.orders.toShip === 0 && r.json.orders.week.count === 0 && r.json.customers === 1 && r.json.latestOrders.length === 0, "another store's dashboard does not see A's orders");
+    await query("UPDATE inventory SET quantity = 0 WHERE company_id = $1", [idA]);
+    r = await A.call('GET', '/api/admin/overview'); ok(r.json.products.outOfStock === 1 && r.json.products.low.length === 0, 'a product with no stock counts as out of stock');
+    await query("UPDATE inventory SET quantity = 2 WHERE company_id = $1", [idA]);
+    r = await A.call('GET', '/api/admin/overview'); ok(r.json.products.outOfStock === 0 && r.json.products.low.length === 1 && r.json.products.low[0].available === 2, 'a product with 1-3 left is listed as low stock');
+    await query("UPDATE inventory SET quantity = 5 WHERE company_id = $1", [idA]);
+    await query('DELETE FROM payments WHERE company_id = $1', [idA]); await query("DELETE FROM orders WHERE company_id = $1 AND razorpay_order_id LIKE 'dash_o_%'", [idA]);
+
+    r = await A.call('GET', '/api/admin/settings'); ok(r.json.store.url === 'http://' + SA + '.ys.test' && r.json.usingPlatformDelhivery === false && r.json.usingPlatformEmail === false, 'settings include the store\'s own address and whether platform defaults are in use');
+    r = await A.call('GET', '/api/admin/site-content'); ok(r.json.groups.length === 5 && r.json.groups[0].name === 'Logo & colour' && r.json.fields.filter((f) => f.type !== 'image').every((f) => f.help) && r.json.fields.find((f) => f.key === 'hero_title').default === 'Welcome' && r.json.storeName === 'Alpha Shop', 'homepage content comes with groups, plain-language help and the default wording for every text');
+    for (const [service, expect] of [['razorpay', /Key ID/], ['delhivery', /Delhivery API token/], ['smtp', /email login/]]) {
+      r = await B.call('POST', '/api/admin/settings/test', { service }); ok(r.status === 200 && r.json.ok === false && expect.test(r.json.message), `"Test connection" for ${service} says what to fill in first (nothing is saved yet)`);
+    }
+    r = await B.call('POST', '/api/admin/settings/test', { service: 'nope' }); ok(r.status === 400, 'an unknown service is refused');
+    r = await pubA0.call('POST', '/api/admin/settings/test', { service: 'razorpay' }); ok(r.status === 401, 'testing a connection needs a login');
+    const wrongT = mk(`${SA}.ys.test`); await wrongT.call('POST', '/api/login', { email: mailA, password: 'password-A1' }); wrongT.setCsrf('wrong');
+    r = await wrongT.call('POST', '/api/admin/settings/test', { service: 'razorpay' }); ok(r.status === 403, 'testing a connection needs a CSRF token');
+
     section('Themes');
     const pubA = mk(`${SA}.ys.test`), pubB = mk(`${SB}.ys.test`);
     // theme rows of every OTHER store must be exactly as they were when this section ends (the database may hold other stores)

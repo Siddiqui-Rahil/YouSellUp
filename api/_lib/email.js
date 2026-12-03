@@ -138,4 +138,19 @@ async function deliver(user, build) {
   }
 }
 
-module.exports = { sendOrderConfirmation, sendShippedEmail, buildOrderEmail };
+// Does the email account accept this login? (Connects and authenticates; sends nothing.)
+// → { ok, source: 'own' | 'platform' } or { ok: false, reason }.
+async function verifySmtp() {
+  const smtp = await smtpFor();
+  if (!smtp) return { ok: false, reason: 'not-set' };
+  const c = await getConfig();
+  const source = c.smtp_user && c.smtp_pass && c.email_from ? 'own' : 'platform';
+  try {
+    await getTransport(smtp).verify();
+    return { ok: true, source };
+  } catch (err) {
+    return { ok: false, reason: /auth|credential|535|534|invalid login/i.test(err.message) ? 'rejected' : 'unreachable', source };
+  }
+}
+
+module.exports = { sendOrderConfirmation, sendShippedEmail, buildOrderEmail, verifySmtp };

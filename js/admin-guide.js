@@ -7,15 +7,18 @@ window.ffAdminGuide = [
     title: 'Getting started: what each tab does',
     html: `
       <ul>
+        <li><strong>Home</strong> – how your store is doing, and what to do next.</li>
         <li><strong>Orders</strong> – paid orders waiting to be shipped (and ones flagged for a refund).</li>
-        <li><strong>Inventory</strong> – how many units you have of each product or variant.</li>
+        <li><strong>Products</strong> – add, edit, hide or delete products, upload photos, add variants.</li>
+        <li><strong>Stock</strong> – how many units you have of each product or variant.</li>
         <li><strong>Prices</strong> – change prices, one by one or many at once.</li>
-        <li><strong>Products &amp; photos</strong> – add, edit, hide or delete products, upload photos, add variants.</li>
         <li><strong>Categories</strong> – the filter buttons above the products in the shop.</li>
-        <li><strong>Shop order</strong> – drag products to choose the order they appear in the shop.</li>
-        <li><strong>Delivery</strong> – the delivery charges customers pay.</li>
-        <li><strong>Site content</strong> – the homepage text and images.</li>
-        <li><strong>Activity</strong> – a history of every stock and price change.</li>
+        <li><strong>Arrange products</strong> – drag products to choose the order they appear in the shop.</li>
+        <li><strong>Themes</strong> – choose how your store looks.</li>
+        <li><strong>Homepage content</strong> – the homepage words and pictures, your logo and your colour.</li>
+        <li><strong>Store settings</strong> – your store name and address, payments, delivery check and emails.</li>
+        <li><strong>Delivery charges</strong> – what customers pay for delivery.</li>
+        <li><strong>History</strong> – a record of every stock and price change.</li>
       </ul>
       <p>While something is saving you'll see a spinner over the page. Wait for it to disappear and for the green message at the bottom.</p>`
   },
