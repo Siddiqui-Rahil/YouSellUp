@@ -684,6 +684,27 @@
     return out.join('');
   }
 
+  // "Add sample products": ready-made products (with pictures) so a new store can see itself filled, removable in one click.
+  async function drawSampleBox() {
+    const box = $('#sampleBox');
+    if (!box) return;
+    let st;
+    try { st = await api('GET', '/api/admin/sample-products'); } catch (e) { return; }
+    if (!st.count && products.length > 0) return; // a store with its own products doesn't need the offer
+    box.hidden = false;
+    box.innerHTML = st.count
+      ? `<h2>Sample products</h2><p class="admin-muted">${st.count} sample products are in your store so you can see how it looks. Remove them when you are ready to add your own.</p>
+         <button type="button" class="btn-small btn-ghost" id="sampleRemove">Remove sample products</button>`
+      : `<h2>Start with sample products</h2><p class="admin-muted">Not sure how your store will look with products in it? Add ${st.available} ready-made sample products, with pictures, prices and categories. You can edit or remove them any time.</p>
+         <button type="button" class="btn-small" id="sampleAdd">Add sample products</button>`;
+    const run = (id, method, msg) => { const b = $(id); if (!b) return; b.addEventListener('click', async () => {
+      b.disabled = true;
+      try { const r = await api(method, '/api/admin/sample-products'); toast(msg(r)); await loadProducts(); refreshOrderBadge(); renderProducts(); } catch (err) { b.disabled = false; fail(err); }
+    }); };
+    run('#sampleAdd', 'POST', (r) => `${r.added} sample products added.`);
+    run('#sampleRemove', 'DELETE', (r) => `${r.removed} sample products removed.`);
+  }
+
   function renderProducts() {
     $('#adminPanel').innerHTML = `
       <div class="admin-card">
@@ -709,7 +730,9 @@
           <button type="submit" class="btn-small" id="nSubmit">Create product</button>
         </form>
       </div>
+      <div class="admin-card" id="sampleBox" hidden></div>
       <div id="prodList">${groupedProductCards()}</div>`;
+    drawSampleBox();
 
     $('#newToggle').addEventListener('click', () => { const f = $('#newForm'); f.hidden = !f.hidden; });
 
@@ -954,7 +977,7 @@
   let editDirty = false;
   const themeFilter = { q: '', mode: '', layout: '' };
   let previewPage = '/index.html';
-  let previewDevice = 'desktop';
+  let previewDevice = 'mobile';
 
   const themeMeta = (id) => ts.themes.find((t) => t.id === id);
   const sameTheme = (a, b) => !!a && !!b && a.id === b.id && JSON.stringify(a.settings || {}) === JSON.stringify(b.settings || {});
@@ -1081,6 +1104,7 @@
     const from = ts.draft && ts.draft.id === id ? ts.draft : (ts.published.id === id ? ts.published : { id, settings: {} });
     edit = { id, settings: JSON.parse(JSON.stringify(from.settings || {})) };
     editDirty = false;
+    previewDevice = 'mobile'; // most shoppers are on a phone, so previews start there
     themeEditor();
   }
 
@@ -1148,7 +1172,7 @@
             <p class="admin-muted">Switching theme clears your customizations below.</p></div>
           <h3 class="theme-h3">Customize</h3>
           ${[['Colours and fonts', ['accent', 'heading_font', 'body_font']],
-             ['Top of your homepage', ['hero', 'slideshow', 'hero_text', 'hero_link', 'announcement']],
+             ['Top of your homepage', ['hero', 'hero_dim', 'slideshow', 'hero_text', 'hero_link', 'announcement']],
              ['Sections', ['order', 'show_story', 'show_shop_heading', 'show_categories', 'show_contact']],
              ['Products', ['grid', 'card', 'radius', 'show_badges']]].map(([h, keys]) => `<h4 class="theme-h4">${h}</h4>${keys.map(control).join('')}`).join('')}
           <p class="admin-muted">Banner pictures: upload or remove them under <strong>Homepage content → Top banner</strong>. Only the pictures you upload are shown.</p>
@@ -1332,6 +1356,7 @@
         <h2>Quick actions</h2>
         <div class="hm-action-row">
           <button type="button" class="btn-small" data-go="products">Add a product</button>
+          <button type="button" class="btn-small btn-ghost" data-go="products">Add sample products</button>
           <a class="btn-small btn-ghost" href="/index.html" target="_blank" rel="noopener">View your store ↗</a>
           <button type="button" class="btn-small btn-ghost" id="hmCopy">Copy store link</button>
           <button type="button" class="btn-small btn-ghost" data-go="themes">Change the look</button>

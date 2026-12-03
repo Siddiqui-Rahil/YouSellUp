@@ -240,6 +240,17 @@ const server = http.createServer(app).listen(0, async () => {
     const othersBefore = await othersThemeRows();
     r = await A.call('GET', '/api/admin/themes'); ok(r.status === 200 && r.json.themes.length >= 6 && r.json.published.id === 'aurora' && r.json.draft === null && r.json.previous === null && r.json.schema.accent, 'a store that never chose a theme is on the default (Aurora) with no draft or history');
     r = await pubA.call('GET', '/api/store'); ok(r.json.theme.id === 'aurora' && r.json.theme.mode === 'dark' && r.json.theme.previewing === false && r.json.theme.fonts.every((u) => u.startsWith('https://fonts.googleapis.com/')), 'visitors get the default theme from /api/store');
+    {
+      const before = (await A.call('GET', '/api/admin/products')).json.products.length;
+      r = await pubA.call('POST', '/api/admin/sample-products'); ok(r.status === 401, 'adding sample products needs a login');
+      r = await A.call('POST', '/api/admin/sample-products'); ok(r.status === 200 && r.json.added === 8, 'sample products can be added');
+      r = await A.call('GET', '/api/admin/products'); ok(r.json.products.length === before + 8 && r.json.products.filter((p) => p.images && p.images.length).length >= 8, 'the sample products are in the store, with pictures');
+      r = await A.call('POST', '/api/admin/sample-products'); ok(r.status === 400, 'they cannot be added twice');
+      const bp = (await B.call('GET', '/api/admin/products')).json.products.length;
+      ok(bp === 1, "another store does not get A's sample products");
+      r = await A.call('DELETE', '/api/admin/sample-products'); ok(r.status === 200 && r.json.removed === 8, 'sample products can be removed in one click');
+      r = await A.call('GET', '/api/admin/products'); ok(r.json.products.length === before, "and the store's own products are untouched");
+    }
     r = await pubA.call('GET', '/api/admin/themes'); ok(r.status === 401, 'the theme admin needs a login');
     r = await C1.call('GET', '/api/admin/themes'); ok(r.status === 403, 'a customer is not an admin');
     for (const [label, body] of [
@@ -253,6 +264,7 @@ const server = http.createServer(app).listen(0, async () => {
       ['a non-boolean toggle', { id: 'daylight', settings: { show_story: 'no' } }],
       ['a javascript: banner link', { id: 'daylight', settings: { hero_link: 'javascript:alert(1)' } }],
       ['a banner link with a quote in it', { id: 'daylight', settings: { hero_link: '/x" onclick="y' } }],
+      ['an unknown banner darkness', { id: 'daylight', settings: { hero_dim: 'black' } }],
       ['an unknown top-of-page layout', { id: 'daylight', settings: { hero: 'carousel3d' } }],
       ['no theme at all', null]
     ]) { r = await A.call('PUT', '/api/admin/themes/draft', body); ok(r.status === 400, `rejected: ${label}`); }

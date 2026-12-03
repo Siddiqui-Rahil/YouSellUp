@@ -987,6 +987,10 @@ body.has-announce header{top:34px;}
 body.has-announce .hero-caption{padding-top:34px;}
 @media (max-width:768px){.ys-announce{font-size:.72rem;}}
 /* ---- homepage layout options (set per store in Admin → Themes) ---- */
+/* how dark the layer over the banner pictures is (the theme's own look when not set) */
+html[data-dim][data-theme] .slide::after{background:linear-gradient(180deg, rgba(0,0,0,var(--dim)) 0%, rgba(0,0,0,var(--dim)) 55%, var(--cream) 100%);}
+html[data-dim="none"]{--dim:0;} html[data-dim="light"]{--dim:.15;} html[data-dim="medium"]{--dim:.32;} html[data-dim="strong"]{--dim:.5;}
+html[data-dim="none"][data-theme] .slide::after{background:linear-gradient(180deg, transparent 0%, transparent 70%, var(--cream) 100%);}
 html[data-hero="categories"] .hero{display:none;}
 html[data-hero="categories"] #catTiles{display:grid;}
 html[data-herotext="off"] .hero-caption{display:none;}

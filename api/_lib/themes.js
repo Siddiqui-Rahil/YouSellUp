@@ -125,6 +125,7 @@ const SCHEMA = {
   card:          { type: 'enum',   label: 'Product card style', options: ['glass', 'flat', 'outline'], names: { glass: 'Filled', flat: 'Flat', outline: 'Outlined' } },
   grid:          { type: 'enum',   label: 'Products per row (desktop)', options: ['2', '3', '4'] },
   hero:          { type: 'enum',   label: 'Top of the homepage', options: ['full', 'compact', 'hidden', 'categories'], names: { full: 'Big banner', compact: 'Short banner', hidden: 'Nothing (products first)', categories: 'Category tiles instead of a banner' } },
+  hero_dim:      { type: 'enum',   label: 'Darkness over banner pictures', options: ['none', 'light', 'medium', 'strong'], names: { none: 'None (show the picture as it is)', light: 'Light', medium: 'Medium', strong: 'Strong' } },
   slideshow:     { type: 'bool',   label: 'Fade between banner pictures' },
   hero_text:     { type: 'bool',   label: 'Show the headline and button on the banner' },
   hero_link:     { type: 'url',    label: 'Where a click on the banner goes (optional)', max: 200 },
