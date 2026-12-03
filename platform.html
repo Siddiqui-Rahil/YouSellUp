@@ -108,8 +108,9 @@
       <h1>Your stores</h1>
       <p class="auth-sub" id="dashHello"></p>
       <div id="storeList"></div>
-      <p class="pf-muted" id="noStores">You don't have a store yet. Create your first one below.</p>
-      <p style="margin-top:22px;"><a class="btn" href="/setup.html" style="display:block;text-align:center;">Create a store</a></p>
+      <p class="pf-muted" id="noStores">You don't have a store yet. Create it below.</p>
+      <p style="margin-top:22px;" id="createWrap"><a class="btn" href="/setup.html" style="display:block;text-align:center;">Create your store</a></p>
+      <p class="pf-muted" id="oneStore" hidden>Each account has one store. Use the links above to open it, or continue setting it up.</p>
       <p class="auth-switch" style="margin-top:18px;">Log in to your store's admin with the <strong>same email and password</strong>.</p>
     </div>
   </div>
@@ -191,6 +192,9 @@
   }
   function renderStores(stores) {
     $('noStores').hidden = stores.length > 0;
+    $('createWrap').hidden = stores.length > 0;
+    $('oneStore').hidden = stores.length === 0;
+    document.querySelectorAll('a.btn[href="#start"]').forEach((a) => { a.textContent = 'Open my store'; });
     $('storeList').innerHTML = stores.map((s) => `
       <div class="pf-store">
         <div><b>${esc(s.name)}${s.isHome ? ' <span class="pf-home">Home page</span>' : ''}</b><small>${esc((s.isHome ? s.homeUrl : s.url).replace(/^https?:\/\//, ''))}</small></div>

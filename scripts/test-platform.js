@@ -69,10 +69,13 @@ const server = http.createServer(app).listen(0, async () => {
     r = await pa.call('POST', '/api/platform/signup', { name: 'Alice', email: mailA, password: 'password-A1', confirmPassword: 'password-A1' }); ok(r.status === 200, 'owner A signs up');
     r = await pa.call('POST', '/api/platform/signup', { name: 'X', email: mailA, password: 'password-A1', confirmPassword: 'password-A1' }); ok(r.status === 409, 'duplicate owner email rejected');
     r = await pa.call('GET', '/api/platform/slug-check?slug=www'); ok(!r.json.available, 'reserved store address refused');
+    delete process.env.MAX_STORES_PER_OWNER;
     r = await pa.call('POST', '/api/platform/stores', { name: 'Alpha Shop', slug: SA }); ok(r.status === 200 && r.json.store.adminUrl === `http://ys.test/admin`.replace('ys.test', `${SA}.ys.test`), 'owner A creates a store → ' + r.json.store.adminUrl);
     r = await pa.call('POST', '/api/platform/stores', { name: 'Dup', slug: SA }); ok(r.status === 409 || r.status === 400, 'duplicate store address rejected');
     await pb.call('POST', '/api/platform/signup', { name: 'Bob', email: mailB, password: 'password-B1', confirmPassword: 'password-B1' });
     r = await pb.call('POST', '/api/platform/stores', { name: 'Beta Shop', slug: SB }); ok(r.status === 200, 'owner B creates a store');
+    r = await pb.call('POST', '/api/platform/stores', { name: 'Beta Two', slug: SB + 'two' }); ok(r.status === 400 && /one store/i.test(r.json.error), 'one store per account: a second store is refused by default');
+    process.env.MAX_STORES_PER_OWNER = '20'; // (the rest of the suite needs several stores per test owner)
     r = await pb.call('GET', '/api/platform/me'); ok(r.json.stores.length === 1 && r.json.stores[0].slug === SB, 'owner B only sees their own stores');
 
     section('Schema invariants');

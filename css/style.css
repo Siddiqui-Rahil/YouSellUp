@@ -1371,3 +1371,46 @@ img{image-rendering:auto;}
   .product-img,.cat-tile,.sk-line{animation:none;}
   .btn:active,.btn-small:active,.category-chip:active{transform:none;}
 }
+
+/* ---------- Responsive: phones and small tablets ---------- */
+/* grids never ask for more room than the screen has */
+.hm-cols{grid-template-columns:repeat(auto-fit,minmax(min(430px,100%),1fr));}
+.hm-stats{grid-template-columns:repeat(auto-fit,minmax(min(170px,100%),1fr));}
+img,video,svg{max-width:100%;}
+@media (max-width:768px){
+  .admin-wrap{padding:96px 14px 60px;}
+  .admin-card{padding:16px;}
+  .admin-pagehead{margin-bottom:16px;}
+  .admin-pagehead h1{font-size:1.4rem;}
+  .hm-stats{grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px;}
+  .hm-step{flex-wrap:wrap;}
+  .hm-step-text{flex:1 1 calc(100% - 48px);}
+  .hm-step > .btn-small,.hm-step > a,.hm-step > button{margin-left:42px;}
+  .admin-rank-btns{flex-wrap:wrap;}
+  .admin-card table,.admin-table{display:block; overflow-x:auto; -webkit-overflow-scrolling:touch;}
+  .admin-form-grid{grid-template-columns:1fr !important;}
+  .theme-editor{grid-template-columns:1fr !important;}
+  .theme-frame-wrap.mobile{max-width:100%;}
+  .btn-small,.btn,.category-chip,.admin-tab{min-height:40px;}
+  input,select,textarea{font-size:16px;} /* stops iPhones zooming in when a field is tapped */
+}
+@media (max-width:480px){
+  .section-title{font-size:1.7rem;}
+  .hero-caption h1{font-size:2rem;}
+  .plp-grid{gap:12px;}
+  .product-info{padding:12px;}
+  .card-actions{flex-direction:column;}
+  .card-actions .btn{width:100%;}
+  .cat-tiles{gap:8px;}
+  .st-strip{grid-template-columns:repeat(2,minmax(0,1fr));}
+  .hm-cols{gap:12px;}
+}
+@media (max-width:768px){
+  .admin-rank{flex-wrap:wrap; min-width:0;}
+  .admin-rank-name,.admin-cat-fields{flex:1 1 0; min-width:0;}
+  .admin-cat-fields{display:flex; flex-wrap:wrap; gap:8px; align-items:center;}
+  .admin-cat-fields input[type=text]{min-width:0; max-width:100%;}
+  .admin-cat-addr{display:flex; flex-wrap:wrap; align-items:center; gap:4px; min-width:0;}
+  .admin-rank-btns{flex:1 0 100%; justify-content:flex-end;}
+  .admin-rank-n{width:auto;}
+}

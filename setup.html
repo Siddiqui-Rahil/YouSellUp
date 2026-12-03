@@ -364,6 +364,8 @@
         step = o.completed ? DONE : Math.min(Math.max(o.step, 2), STEPS.length);
         if (o.completed && !wanted) { location.replace('/platform.html'); return; }
       }
+      // one store per account: an owner who already has one never sees "create a store" again
+      if (!pick && (me.stores || []).length) { location.replace('/platform.html'); return; }
       draw();
     } catch (err) {
       if (err.status === 401) return location.replace('/platform.html#start');

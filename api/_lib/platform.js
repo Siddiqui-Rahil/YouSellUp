@@ -15,7 +15,7 @@ const { SAMPLES, sampleRows, addSamples } = require('./samples');
 const { sql } = require('./db');
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const MAX_STORES_PER_OWNER = 5;
+const maxStores = () => Number(process.env.MAX_STORES_PER_OWNER) || 1; // one store per account (the tests raise it to make several)
 const DUMMY_HASH = bcrypt.hashSync('ys-dummy-password', 10);
 
 // What a brand-new store shows on its homepage until the owner edits it
@@ -164,7 +164,7 @@ function registerPlatform(app, { ah, authLimiter, lightLimiter, requireCsrf, ens
     const owner = (await query('SELECT * FROM platform_owners WHERE id = $1', [req.session.ownerId])).rows[0];
     if (!owner) return res.status(401).json({ error: 'Please log in.' });
     const count = (await query('SELECT count(*)::int AS n FROM companies WHERE owner_id = $1', [owner.id])).rows[0].n;
-    if (count >= MAX_STORES_PER_OWNER) return res.status(400).json({ error: `You can create up to ${MAX_STORES_PER_OWNER} stores.` });
+    if (count >= maxStores()) return res.status(400).json({ error: 'Each account can have one store. Open your existing store from My stores.' });
 
     let created = null;
     try {
