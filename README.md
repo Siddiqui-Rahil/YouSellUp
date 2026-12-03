@@ -17,7 +17,7 @@ uses the same theme and the **same database**; rows are told apart by a
 The whole theme is dark, with glass cards and a frosted header. `js/fx.js` (loaded by `js/store.js`) adds the scroll effects: blurred colour glows that drift behind the page, sections that fade in out of a blur, a hero that blurs away as you scroll, and a pointer highlight on cards. They switch off for visitors who prefer reduced motion. A store's accent colour (admin → Site content → Branding) recolours buttons and glows.
 
 ## Themes
-A new owner picks a look in the **setup wizard (step 2, "Pick a look")**: the same six themes, applied to the store straight away (`PUT /api/platform/stores/:id/theme`, owner-scoped). It can be customized or swapped later in Admin → Themes, where the look it replaced is available under "Restore the previous theme".
+A new owner picks a look in the **setup wizard (step 2, "Pick a look")**: the same twelve themes, applied to the store straight away (`PUT /api/platform/stores/:id/theme`, owner-scoped). It can be customized or swapped later in Admin → Themes, where the look it replaced is available under "Restore the previous theme".
 
 Each store chooses a storefront theme in **Admin → Themes**: a gallery (search, light/dark and layout filters), a live preview that uses the store's own products, a customizer, and **Save draft / Publish / Restore previous theme**.
 

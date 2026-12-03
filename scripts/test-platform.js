@@ -133,7 +133,7 @@ const server = http.createServer(app).listen(0, async () => {
     r = await pa.call('POST', '/api/platform/stores', { name: 'Look Test', slug: SX }); ok(r.status === 200, 'a store is created to try the look picker on');
     const idX = r.json.store.id;
     r = await mk('ys.test').call('GET', '/api/platform/themes'); ok(r.status === 401, 'the look list needs an owner login');
-    r = await pa.call('GET', '/api/platform/themes'); ok(r.status === 200 && r.json.themes.length === 6 && r.json.themes.every((t) => t.preview && t.name), 'an owner gets the six themes');
+    r = await pa.call('GET', '/api/platform/themes'); ok(r.status === 200 && r.json.themes.length === 12 && r.json.themes.every((t) => t.preview && t.name), 'an owner gets the twelve themes');
     r = await pa.call('GET', `/api/platform/stores/${idX}/onboarding`); ok(r.json.theme === 'aurora', 'a new store starts on the default look');
     r = await pa.call('PUT', `/api/platform/stores/${idX}/theme`, { id: 'nope' }); ok(r.status === 400, 'an unknown theme is refused');
     r = await pa.call('PUT', `/api/platform/stores/${idX}/theme`, { id: 'terra', settings: { accent: 'red' } }); ok(r.status === 400, 'an invalid setting is refused');

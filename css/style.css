@@ -1036,6 +1036,60 @@ html[data-theme="terra"] .btn{text-transform:none; letter-spacing:.5px; font-wei
 html[data-theme="terra"] .category-chip{text-transform:none; letter-spacing:.3px;}
 html[data-theme="terra"] .circle-photo{border-color:#fbf7f1;}
 
+/* ---- Midnight: navy and gold ---- */
+html[data-theme="midnight"]{--rust:#d4a85a; --rust-dark:#b88b3d; --cream:#0b1020; --cream-dark:#10172b; --ink:#eef0f7; --surface:#141b33; --surface-2:#1b2442; --line:rgba(212,168,90,.25);
+  --font-body:'Montserrat',sans-serif; --font-heading:'Cormorant Garamond',serif; --radius:0px; --accent-text:var(--rust); --orb-opacity:.55;}
+html[data-theme="midnight"] h1,html[data-theme="midnight"] h2,html[data-theme="midnight"] h3{font-weight:600; letter-spacing:.03em;}
+html[data-theme="midnight"] .btn,html[data-theme="midnight"] .notify-btn,html[data-theme="midnight"] .btn-small{color:#0b1020; font-weight:600;}
+html[data-theme="midnight"] .category-chip.active,html[data-theme="midnight"] .in-stock-badge{color:#0b1020;}
+html[data-theme="midnight"] .section-title{letter-spacing:.14em; text-transform:uppercase; font-size:2rem;}
+html[data-theme="midnight"] .fx-orbs i:nth-child(2){background:radial-gradient(circle,#3552b8,transparent 68%);}
+
+/* ---- Bloom: blush and rounded ---- */
+html[data-theme="bloom"]{--rust:#e0567d; --rust-dark:#c63e66; --cream:#fff5f7; --cream-dark:#ffe9ee; --ink:#3b2530; --surface:#fff; --surface-2:#ffe9ee; --soft:#6a4a58; --muted:#9b7f8b; --radius:20px;
+  --font-body:'Nunito',sans-serif; --font-heading:'Nunito',sans-serif; --header-bg:rgba(255,245,247,.65); --header-bg-2:rgba(255,245,247,.94); --orb-opacity:.3;}
+html[data-theme="bloom"] h1,html[data-theme="bloom"] h2,html[data-theme="bloom"] h3{font-weight:800; letter-spacing:0;}
+html[data-theme="bloom"] .product-card{box-shadow:0 10px 28px rgba(224,86,125,.12); overflow:hidden;}
+html[data-theme="bloom"] .btn,html[data-theme="bloom"] .notify-btn{border-radius:999px; text-transform:none; letter-spacing:.3px; font-weight:700;}
+html[data-theme="bloom"] .category-chip{border-radius:999px; text-transform:none; letter-spacing:.2px;}
+
+/* ---- Fresh: crisp white and green ---- */
+html[data-theme="fresh"]{--rust:#2e9e5b; --rust-dark:#23804a; --cream:#f6fbf6; --cream-dark:#e6f3e8; --ink:#1c2b1f; --surface:#fff; --surface-2:#e6f3e8; --soft:#41564a; --muted:#6f8575; --radius:12px;
+  --font-body:'Nunito',sans-serif; --font-heading:'Outfit',sans-serif; --header-bg:rgba(246,251,246,.7); --header-bg-2:rgba(246,251,246,.95); --orb-opacity:.12;}
+html[data-theme="fresh"] h1,html[data-theme="fresh"] h2,html[data-theme="fresh"] h3{font-weight:600; letter-spacing:-.01em;}
+html[data-theme="fresh"] .product-card{box-shadow:0 2px 14px rgba(30,90,50,.08);}
+html[data-theme="fresh"] .btn,html[data-theme="fresh"] .notify-btn{text-transform:none; letter-spacing:.3px; font-weight:700; font-size:.92rem; padding-top:13px; padding-bottom:13px;}
+html[data-theme="fresh"] .category-chip{text-transform:none; letter-spacing:.2px; font-weight:600;}
+
+/* ---- Ocean: cool blue, clean ---- */
+html[data-theme="ocean"]{--rust:#0b7fc4; --rust-dark:#0a66a0; --cream:#f2f8fc; --cream-dark:#e2eff8; --ink:#14283a; --surface:#fff; --surface-2:#e2eff8; --soft:#3c566c; --muted:#6d8497; --radius:12px;
+  --font-body:'DM Sans',sans-serif; --font-heading:'DM Sans',sans-serif; --header-bg:rgba(242,248,252,.7); --header-bg-2:rgba(242,248,252,.95); --orb-opacity:.14;}
+html[data-theme="ocean"] h1,html[data-theme="ocean"] h2,html[data-theme="ocean"] h3{font-weight:700; letter-spacing:-.015em;}
+html[data-theme="ocean"] .product-card{box-shadow:0 2px 14px rgba(20,70,110,.08);}
+html[data-theme="ocean"] .btn{text-transform:none; letter-spacing:.3px; font-weight:600; font-size:.92rem;}
+html[data-theme="ocean"] .category-chip{text-transform:none; letter-spacing:.2px;}
+
+/* ---- Sunset: dark plum, warm glow ---- */
+html[data-theme="sunset"]{--rust:#ff7a45; --rust-dark:#e85d28; --cream:#1a0f1c; --cream-dark:#221427; --ink:#fbeee8; --surface:#2a1830; --surface-2:#341f3c; --line:rgba(255,160,120,.2);
+  --font-body:'Outfit',sans-serif; --font-heading:'Outfit',sans-serif; --radius:12px; --accent-text:var(--rust); --orb-opacity:.9;}
+html[data-theme="sunset"] h1,html[data-theme="sunset"] h2,html[data-theme="sunset"] h3{font-weight:700; letter-spacing:-.01em;}
+html[data-theme="sunset"] .btn,html[data-theme="sunset"] .notify-btn,html[data-theme="sunset"] .btn-small{color:#1a0f1c; font-weight:700;}
+html[data-theme="sunset"] .category-chip.active,html[data-theme="sunset"] .in-stock-badge{color:#1a0f1c;}
+html[data-theme="sunset"] .product-card:hover{box-shadow:0 14px 34px rgba(255,100,60,.22);}
+html[data-theme="sunset"] .fx-orbs i:nth-child(2){background:radial-gradient(circle,#e0306f,transparent 68%);}
+
+/* ---- Pop: playful, thick outlines ---- */
+html[data-theme="pop"]{--rust:#ff5a36; --rust-dark:#e0421f; --cream:#fff7d6; --cream-dark:#ffeea3; --ink:#111; --line:#111; --surface:#fff; --surface-2:#ffeea3; --soft:#222; --muted:#555; --radius:0px;
+  --font-body:'Space Grotesk',sans-serif; --font-heading:'Space Grotesk',sans-serif; --header-bg:#fff7d6; --header-bg-2:#fff7d6; --orb-opacity:0; --accent-text:#c8300f;}
+html[data-theme="pop"] .fx-orbs{display:none;}
+html[data-theme="pop"] h1,html[data-theme="pop"] h2,html[data-theme="pop"] h3{font-weight:700; letter-spacing:-.02em;}
+html[data-theme="pop"] .product-card{border:3px solid #111; background:#fff; box-shadow:6px 6px 0 #111;}
+html[data-theme="pop"] .product-card:hover{box-shadow:9px 9px 0 #111; transform:translate(-3px,-3px); border-color:#111;}
+html[data-theme="pop"] .btn,html[data-theme="pop"] .notify-btn,html[data-theme="pop"] .btn-small{border:2px solid #111; color:#111; font-weight:700; box-shadow:3px 3px 0 #111;}
+html[data-theme="pop"] .category-chip{border:2px solid #111; font-weight:700;}
+html[data-theme="pop"] .category-chip.active{color:#111;}
+html[data-theme="pop"] .section-title{font-size:2.4rem; text-transform:uppercase;}
+
 
 /* ---------- Admin: Themes ---------- */
 .theme-status{display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin:12px 0 4px;}

@@ -20,7 +20,9 @@ const FONTS = {
   'DM Sans': 'DM+Sans:wght@300;400;500;600',
   'Montserrat': 'Montserrat:wght@300;400;500;600',
   'Space Grotesk': 'Space+Grotesk:wght@400;500;600;700',
-  'Cormorant Garamond': 'Cormorant+Garamond:wght@500;600;700'
+  'Cormorant Garamond': 'Cormorant+Garamond:wght@500;600;700',
+  'Nunito': 'Nunito:wght@400;600;700;800',
+  'Outfit': 'Outfit:wght@300;400;500;600;700'
 };
 const fontUrl = (name) => FONTS[name] ? `https://fonts.googleapis.com/css2?family=${FONTS[name]}&display=swap` : null;
 
@@ -68,6 +70,48 @@ const THEMES = [
     features: ['Earth tones', 'Very rounded cards', 'Friendly type'],
     preview: { bg: '#f4ede4', surface: '#fbf7f1', text: '#33261c', accent: '#c2653a' },
     defaults: { accent: '#c2653a', heading_font: 'Lora', body_font: 'DM Sans', radius: '20', card: 'glass', hero: 'full', grid: '3' }
+  },
+  {
+    id: 'midnight', name: 'Midnight', layout: 'Luxe', mode: 'dark',
+    blurb: 'Deep navy with a gold accent and serif type. Feels premium: jewellery, watches, fine goods.',
+    features: ['Navy and gold', 'Elegant serif headings', 'Slim outlined cards'],
+    preview: { bg: '#0b1020', surface: '#141b33', text: '#eef0f7', accent: '#d4a85a' },
+    defaults: { accent: '#d4a85a', heading_font: 'Cormorant Garamond', body_font: 'Montserrat', radius: '0', card: 'outline', hero: 'full', grid: '3' }
+  },
+  {
+    id: 'bloom', name: 'Bloom', layout: 'Soft & pretty', mode: 'light',
+    blurb: 'Blush pink, rounded and gentle. A natural fit for beauty, self-care and gifts.',
+    features: ['Blush pink palette', 'Pill-shaped corners', 'Soft shadows'],
+    preview: { bg: '#fff5f7', surface: '#ffffff', text: '#3b2530', accent: '#e0567d' },
+    defaults: { accent: '#e0567d', heading_font: 'Nunito', body_font: 'Nunito', radius: '20', card: 'glass', hero: 'full', grid: '3' }
+  },
+  {
+    id: 'fresh', name: 'Fresh', layout: 'Friendly shop', mode: 'light',
+    blurb: 'Crisp white with leafy green. Great for groceries, health foods and plants.',
+    features: ['Fresh green accent', 'Big friendly buttons', 'Rounded cards'],
+    preview: { bg: '#f6fbf6', surface: '#ffffff', text: '#1c2b1f', accent: '#2e9e5b' },
+    defaults: { accent: '#2e9e5b', heading_font: 'Outfit', body_font: 'Nunito', radius: '12', card: 'glass', hero: 'full', grid: '4' }
+  },
+  {
+    id: 'ocean', name: 'Ocean', layout: 'Clean & calm', mode: 'light',
+    blurb: 'Cool blues and plenty of white space. Trustworthy for electronics and everyday items.',
+    features: ['Cool blue palette', 'Light, airy layout', 'Gentle shadows'],
+    preview: { bg: '#f2f8fc', surface: '#ffffff', text: '#14283a', accent: '#0b7fc4' },
+    defaults: { accent: '#0b7fc4', heading_font: 'DM Sans', body_font: 'DM Sans', radius: '12', card: 'glass', hero: 'full', grid: '4' }
+  },
+  {
+    id: 'sunset', name: 'Sunset', layout: 'Warm & bold', mode: 'dark',
+    blurb: 'Dark plum with a glowing orange-pink accent. Energetic, made for streetwear and food.',
+    features: ['Warm dark background', 'Glowing accent', 'Rounded cards'],
+    preview: { bg: '#1a0f1c', surface: '#2a1830', text: '#fbeee8', accent: '#ff7a45' },
+    defaults: { accent: '#ff7a45', heading_font: 'Outfit', body_font: 'Outfit', radius: '12', card: 'glass', hero: 'full', grid: '' }
+  },
+  {
+    id: 'pop', name: 'Pop', layout: 'Playful', mode: 'light',
+    blurb: 'Sunny yellow, thick black outlines and chunky shadows. Fun, loud, impossible to miss.',
+    features: ['Thick black outlines', 'Hard offset shadows', 'Chunky buttons'],
+    preview: { bg: '#fff7d6', surface: '#ffffff', text: '#111111', accent: '#ff5a36' },
+    defaults: { accent: '#ff5a36', heading_font: 'Space Grotesk', body_font: 'Space Grotesk', radius: '0', card: 'outline', hero: 'full', grid: '3' }
   }
 ];
 const BY_ID = new Map(THEMES.map((t) => [t.id, t]));
