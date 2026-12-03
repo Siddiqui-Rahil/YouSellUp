@@ -347,6 +347,7 @@ const server = http.createServer(app).listen(0, async () => {
     await W.call('POST', '/api/admin/themes/publish', { id: 'neon', settings: {} });
     await W.call('PUT', '/api/admin/settings', { config: { razorpay_key_id: 'rzp_test_WIPE', razorpay_key_secret: 'SECRET-WIPE' } });
     const WC = mk(`${SW}.ys.test`); await WC.call('POST', '/api/signup', { name: 'Wendy', email: 'wendy@test.dev', password: 'password-W1', confirmPassword: 'password-W1' });
+    await WC.call('POST', '/api/cart/add', { productId: 'SKU-001', qty: 1 }); // a saved cart, so we can see it get emptied
     const uidW = (await query('SELECT id FROM users WHERE company_id = $1 AND email = $2', [idW, 'wendy@test.dev'])).rows[0].id;
     const insOrder = async (status, tag) => (await query(
       `INSERT INTO orders (company_id, user_id, items, total, shipping, address, status, phone, razorpay_order_id, razorpay_payment_id, paid_at)
@@ -389,10 +390,10 @@ const server = http.createServer(app).listen(0, async () => {
     await query('DELETE FROM orders WHERE id = $1', [inFlight]);
 
     r = await W.call('POST', '/api/admin/wipe', GOOD);
-    ok(r.status === 200 && r.json.removed.products === 2 && r.json.removed.orders === 1 && r.json.disconnected === false, 'with everything right, the wipe succeeds and reports what it removed');
+    ok(r.status === 200 && r.json.removed.products === 2 && r.json.removed.orders === 1 && r.json.kept.logins === 1 && r.json.disconnected === false, 'with everything right, the wipe succeeds and reports what it removed and that the logins were kept');
     ok(await countOf('products') === 0 && await countOf('product_images') === 0 && await countOf('product_categories') === 0 && await countOf('categories') === 0 && await countOf('inventory') === 0 && await countOf('inventory_log') === 0
-      && await countOf('price_log') === 0 && await countOf('orders') === 0 && await countOf('payments') === 0 && await countOf('users', 'AND NOT is_admin') === 0, 'products, photos, categories, stock, logs, orders, payments and customers are gone');
-    ok(await countOf('users', 'AND is_admin') === 1, 'the admin login is kept');
+      && await countOf('price_log') === 0 && await countOf('orders') === 0 && await countOf('payments') === 0, 'products, photos, categories, stock, logs, orders and payments are gone');
+    ok(await countOf('users', 'AND is_admin') === 1 && await countOf('users', 'AND NOT is_admin') === 1, 'every login is kept: the admin and the customer');
     ok((await query('SELECT 1 FROM companies WHERE id = $1 AND slug = $2', [idW, SW])).rows.length === 1 && (await query('SELECT 1 FROM onboarding_state WHERE company_id = $1', [idW])).rows.length === 1, 'the store itself (name, address, setup record) is kept');
     ok((await countOf('settings', "AND key IN ('theme_published', 'ship_default', 'ship_reduced')")) === 0, 'the theme and delivery charges are gone');
     ok((await countOf('settings', "AND key = 'cfg_razorpay_key_id'")) === 1, 'the payment connection is kept by default');
@@ -401,8 +402,9 @@ const server = http.createServer(app).listen(0, async () => {
     r = await W.call('GET', '/api/catalog'); ok(r.status === 200 && r.json.products.length === 0, 'the empty store still serves its shop');
     r = await W.call('GET', '/api/admin/products'); ok(r.status === 200 && r.json.products.length === 0, 'the owner is still logged in and can start again');
     r = await W.call('POST', '/api/admin/products', { name: 'Fresh Start', price: 10, quantity: 1 }); ok(r.status === 200 && r.json.product.sku === 'SKU-001', 'new products start numbering from SKU-001 again');
-    r = await mk(`${SW}.ys.test`).call('POST', '/api/login', { email: 'wendy@test.dev', password: 'password-W1' }); ok(r.status === 401, 'deleted customers can no longer log in');
-    r = await WC.call('GET', '/api/me'); ok(r.status === 401, "a deleted customer's open session stops working");
+    r = await mk(`${SW}.ys.test`).call('POST', '/api/login', { email: 'wendy@test.dev', password: 'password-W1' }); ok(r.status === 200, 'a customer can still log in with their old email and password');
+    r = await WC.call('GET', '/api/me'); ok(r.status === 200 && r.json.user.email === 'wendy@test.dev', "a customer's open session keeps working");
+    r = await WC.call('GET', '/api/cart'); ok(r.status === 200 && r.json.items.length === 0, 'their saved cart was emptied (the products are gone)');
     const after = await elsewhere();
     ok(JSON.stringify(after) === JSON.stringify(elsewhereBefore), 'no other store lost or gained a single row (products, categories, customers, content, settings)');
     r = await A.call('GET', '/api/admin/products'); ok(r.json.products.length === 1, "store A still has its product");

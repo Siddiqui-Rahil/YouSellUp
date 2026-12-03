@@ -1241,12 +1241,12 @@
         <p class="admin-muted">This <strong>cannot be undone</strong>. It permanently deletes:</p>
         <ul class="wipe-list">
           ${li(c.products, 'product', 'products')}${li(c.photos, 'product photo', 'product photos')}${li(c.categories, 'category', 'categories')}
-          ${li(c.customers, 'customer account', 'customer accounts')}${li(c.orders, 'order (with its payment record)', 'orders (with their payment records)')}
+          ${li(c.orders, 'order (with its payment record)', 'orders (with their payment records)')}
           <li>your homepage text and images, logo, accent colour, theme and delivery charges</li>
         </ul>
         ${c.unshippedOrders ? `<p class="wipe-warn"><strong>${c.unshippedOrders}</strong> paid order${c.unshippedOrders === 1 ? ' has' : 's have'} not been shipped yet.</p>` : ''}
         ${c.refundNeeded ? `<p class="wipe-warn"><strong>${c.refundNeeded}</strong> order${c.refundNeeded === 1 ? ' is' : 's are'} marked “refund needed”.</p>` : ''}
-        <p class="admin-muted">Kept: the store and its address, your admin login and (unless you tick the box below) your payment, delivery and email connections. The homepage goes back to the starter wording.</p>
+        <p class="admin-muted">Kept: the store and its address, <strong>every login</strong> (yours and ${c.customers} customer account${c.customers === 1 ? '' : 's'}, so everyone can still log in; saved carts are emptied) and (unless you tick the box below) your payment, delivery and email connections. The homepage goes back to the starter wording.</p>
         ${pv.blocked ? `<p class="auth-error show">${esc(pv.blocked)}</p>` : ''}
         <p><a class="btn-small btn-ghost" href="/api/admin/export" download style="text-decoration:none;display:inline-block;">Download a backup first (JSON)</a>
            <span class="admin-muted"> Products, orders and customers. Photos are not included.</span></p>
@@ -1368,7 +1368,7 @@
       </div>
       <div class="admin-card danger-zone" style="margin-top:34px;">
         <h2>Danger zone</h2>
-        <p class="admin-muted">To change only how your store <em>looks</em>, use <strong>Themes \u2192 Reset to original look</strong>. The button below deletes your products, photos, categories, customers, orders and homepage content and starts the store again from empty. It asks for a backup, your store\u2019s name and your password.</p>
+        <p class="admin-muted">To change only how your store <em>looks</em>, use <strong>Themes \u2192 Reset to original look</strong>. The button below deletes your products, photos, categories, orders and homepage content (everyone\u2019s logins are kept) and starts the store again from empty. It asks for a backup, your store\u2019s name and your password.</p>
         <button type="button" class="btn-small btn-danger" id="dzWipe">Delete everything in my store\u2026</button>
       </div>`;
     $('#dzWipe').addEventListener('click', wipeStoreDialog);

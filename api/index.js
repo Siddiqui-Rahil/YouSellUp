@@ -2046,9 +2046,9 @@ app.post('/api/admin/themes/reset', requireAdmin, requireCsrf, ah(async (req, re
 //   * the store's exact name AND the admin's own password, plus an explicit "I understand";
 //   * a refusal while a customer is part-way through paying;
 //   * one transaction, so it is all or nothing; and it only ever touches this store (company_id).
-// It removes the store's catalogue, stock, customers, orders, payments, homepage content and theme/delivery
-// settings. It keeps the store itself (name, address, domain), the admin logins and, unless asked, the
-// payment / delivery / email connections. Homepage text goes back to the starter wording.
+// It removes the store's catalogue, stock, orders, payments, homepage content and theme/delivery settings.
+// It keeps the store itself (name, address, domain), every login (admin and customers, so nobody has to
+// register again; their saved carts are emptied) and, unless asked, the payment / delivery / email connections. Homepage text goes back to the starter wording.
 async function storeCounts() {
   const cid = companyId();
   const n = async (text) => Number((await query(text, [cid])).rows[0].n);
@@ -2114,10 +2114,10 @@ app.post('/api/admin/wipe', authLimiter, requireAdmin, requireCsrf, ah(async (re
   const disconnect = b.disconnect === true;
   const cid = companyId();
   await transaction(async (tx) => {
-    // children before parents: payments → orders → customers; the catalogue; logs and requests; content and settings
+    // children before parents: payments → orders; the catalogue; logs and requests; content and settings.
+    // Logins are NOT deleted (the owner's and every customer's), so everyone can still log in; only saved carts are emptied.
     await tx`DELETE FROM payments WHERE company_id = ${cid}`;
     await tx`DELETE FROM orders WHERE company_id = ${cid}`;
-    await tx`DELETE FROM users WHERE company_id = ${cid} AND NOT is_admin`;
     await tx`UPDATE users SET cart = '[]' WHERE company_id = ${cid}`;
     await tx`DELETE FROM product_images WHERE company_id = ${cid}`;
     await tx`DELETE FROM product_categories WHERE company_id = ${cid}`;
@@ -2139,7 +2139,8 @@ app.post('/api/admin/wipe', authLimiter, requireAdmin, requireCsrf, ah(async (re
   });
   forgetCompany();
   console.log(`STORE WIPED: company ${cid} (${company.slug}) by ${req.admin.email}`, JSON.stringify(before));
-  res.json({ ok: true, removed: before, disconnected: disconnect });
+  const { customers, ...removed } = before;
+  res.json({ ok: true, removed, kept: { logins: customers }, disconnected: disconnect });
 }));
 
 // ---- Home page of the site (admin → Settings → Home page) ----
