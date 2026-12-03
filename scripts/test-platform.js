@@ -537,13 +537,13 @@ const server = http.createServer(app).listen(0, async () => {
     process.env.STORE_URL_MODE = 'subdomain'; process.env.PLATFORM_DOMAIN = 'ys.test'; tenant.forgetCompany();
     await query('UPDATE companies SET is_primary = false'); tenant.forgetCompany(); // leave the site without a home page, as the tests found it
 
-    // The owner platform is switched off unless PLATFORM_ENABLED=1
-    process.env.PLATFORM_ENABLED = '';
+    // The owner platform is switched off when PLATFORM_ENABLED=0
+    process.env.PLATFORM_ENABLED = '0';
     r = await P2.call('POST', '/api/platform/login', { email: mailA, password: 'password-A1' }); ok(r.status === 404, 'with the platform switched off, owner login does not exist');
     r = await P2.call('POST', '/api/platform/signup', { name: 'x', email: 'nobody@example.com', password: 'password-1', confirmPassword: 'password-1' }); ok(r.status === 404, 'and nobody can sign up');
     r = await P2.call('GET', '/api/platform/me'); ok(r.status === 404, 'and the platform API is gone');
     r = await P2.call('GET', '/api/store'); ok(!r.json.platformUrl, 'stores are no longer told about a platform page');
-    process.env.PLATFORM_ENABLED = '1';
+    delete process.env.PLATFORM_ENABLED;
 
     console.log(`\nAll ${checks} checks passed.`);
   } catch (e) {

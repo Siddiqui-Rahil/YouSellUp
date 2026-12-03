@@ -151,8 +151,8 @@ function storeUrl(req, slug) {
 
 // Where the platform page lives, as seen from a store: the same host in path mode, otherwise the platform
 // domain (keeping the port, so it also works on localhost).
-// The owner sign-up / login platform is OFF unless PLATFORM_ENABLED=1 (then /platform.html and /api/platform exist).
-const platformEnabled = () => process.env.PLATFORM_ENABLED === '1';
+// The owner sign-up / login platform is ON unless PLATFORM_ENABLED=0 (an operator's off switch for /api/platform).
+const platformEnabled = () => process.env.PLATFORM_ENABLED !== '0';
 
 function platformUrl(req) {
   if (!platformEnabled()) return '';

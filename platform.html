@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>YouSellUp — Guides and how it works</title>
+<title>YouSellUp — Launch your online store</title>
 <meta name="description" content="Create your own online store in minutes: products, stock, payments and delivery in one place.">
 <link rel="icon" type="image/svg+xml" href="/media/logo.svg">
 <link rel="apple-touch-icon" href="/media/apple-touch-icon.png">
@@ -52,17 +52,15 @@
     <a href="#features">Features</a>
     <a href="#how">How it works</a>
     <a href="#guides">Guides &amp; videos</a>
-    <a href="/">Store</a>
-    <a href="/admin">Admin</a>
+    <a href="#start" id="navStart">Get started</a>
+    <a href="#" id="navLogout" hidden>Log out</a>
   </nav>
 </header>
 
 <section class="pf-hero">
-  <h1>Your online store, made simple</h1>
-  <p>Products, stock, payments, delivery and your own storefront, all in one place. Here you will find guides and videos for running your store.</p>
-  <a href="/admin" class="btn">Go to admin</a>
-  <a href="/" class="btn" style="margin-left:10px;background:transparent;border:1px solid var(--line);color:var(--ink);">Visit the store</a>
-  <p style="margin:18px auto 0;font-size:.9rem;"><a href="#guides" style="color:var(--accent-text);text-decoration:underline;">Guides &amp; videos</a></p>
+  <h1>Launch your own online store in minutes</h1>
+  <p>Sign up, name your store and start selling. Products, stock, payments, delivery and your own storefront address, all in one place.</p>
+  <a href="#start" class="btn">Create your store</a>
 </section>
 
 <section class="pf-section alt" id="features">
@@ -80,9 +78,9 @@
 <section class="pf-section" id="how">
   <h2>How it works</h2>
   <div class="pf-steps">
-    <div class="pf-step"><b>1</b><h3>Get your store</h3><p>Your store is set up for you, with its own login. Open <em>/admin</em> on your store address and sign in.</p></div>
-    <div class="pf-step"><b>2</b><h3>Make it yours</h3><p>Choose a theme, add your logo and colour, and edit the words on your homepage.</p></div>
-    <div class="pf-step"><b>3</b><h3>Add products &amp; start selling</h3><p>Add products, photos and prices, connect your payment account and share your store link.</p></div>
+    <div class="pf-step"><b>1</b><h3>Create an account</h3><p>Sign up with your email. You can run several stores from one account.</p></div>
+    <div class="pf-step"><b>2</b><h3>Name your store</h3><p>Pick a store name and an address like <em>your-store</em>.<span class="pf-domain"></span> You can connect your own domain later.</p></div>
+    <div class="pf-step"><b>3</b><h3>Add products &amp; start selling</h3><p>Open your admin to add products, photos and prices, then connect your own payment account.</p></div>
   </div>
 </section>
 
@@ -95,6 +93,135 @@
   </div>
 </section>
 
-<div class="pf-foot"><a href="/">Store</a> &middot; <a href="/admin">Admin</a> &middot; &copy; YouSellUp</div>
+<section class="pf-start" id="start">
+  <div class="auth-card">
+    <!-- logged out -->
+    <div id="viewAuth">
+      <h1>Get started</h1>
+      <p class="auth-sub">Create an account to open your store.</p>
+      <div class="pf-tabs" role="tablist">
+        <button type="button" class="active" data-mode="signup">Sign up</button>
+        <button type="button" data-mode="login">Log in</button>
+      </div>
+      <p class="auth-error" id="authError"></p>
+      <form id="authForm">
+        <div class="auth-field" data-only="signup"><label for="aName">Your name</label><input type="text" id="aName" autocomplete="name" maxlength="100"></div>
+        <div class="auth-field"><label for="aEmail">Email</label><input type="email" id="aEmail" autocomplete="email" required></div>
+        <div class="auth-field"><label for="aPass">Password</label><input type="password" id="aPass" autocomplete="new-password" required minlength="8"></div>
+        <div class="auth-field" data-only="signup"><label for="aPass2">Confirm password</label><input type="password" id="aPass2" autocomplete="new-password"></div>
+        <button type="submit" class="btn" id="authSubmit">Create account</button>
+      </form>
+    </div>
+
+    <!-- logged in -->
+    <div id="viewDash" hidden>
+      <h1>Your stores</h1>
+      <p class="auth-sub" id="dashHello"></p>
+      <div id="storeList"></div>
+      <p class="pf-muted" id="noStores">You don't have a store yet. Create it below.</p>
+      <p style="margin-top:22px;" id="createWrap"><a class="btn" href="/setup.html" style="display:block;text-align:center;">Create your store</a></p>
+      <p class="pf-muted" id="oneStore" hidden>Each account has one store. Use the links above to open it, or continue setting it up.</p>
+      <p class="auth-switch" style="margin-top:18px;">Log in to your store's admin with the <strong>same email and password</strong>.</p>
+    </div>
+  </div>
+</section>
+
+<div class="pf-foot">&copy; YouSellUp</div>
+
+<script>
+// On a host without per-store addresses (e.g. *.vercel.app) the browser remembers the last store you opened and
+// shows it at the home page. Say so, and offer the way back.
+(function () {
+  if (!window.ffStorePromise) return;
+  window.ffStorePromise.then((d) => {
+    if (!d || !d.preview || !d.store || d.primary) return; // (when the store IS the home page there is nothing to explain)
+    const bar = document.createElement('div');
+    bar.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:200;background:#1d1a31;color:#ece8f7;font:.8rem Poppins,sans-serif;text-align:center;padding:8px 12px;border-bottom:1px solid rgba(255,255,255,.14)';
+    const msg = document.createTextNode('This browser is currently showing the store \u201c' + d.store.name + '\u201d at the home page. ');
+    const a = document.createElement('a');
+    a.href = '/s/exit'; a.textContent = 'Show the YouSellUp home page instead'; a.style.cssText = 'color:#b9a6ff;text-decoration:underline;font-weight:600';
+    bar.append(msg, a); document.body.prepend(bar);
+  });
+})();
+</script>
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  let csrf = '';
+  let mode = 'signup';
+  const host = location.host.replace(/^www\./, '');
+  document.querySelectorAll('.pf-domain').forEach((e) => { e.textContent = host; });
+
+  async function api(method, url, body) {
+    const res = await fetch(url, {
+      method, credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+      body: body === undefined ? undefined : JSON.stringify(body)
+    });
+    const data = await res.json().catch(() => ({}));
+    if (data.csrfToken) csrf = data.csrfToken;
+    if (!res.ok) { const e = new Error(data.error || 'Something went wrong. Please try again.'); e.status = res.status; throw e; }
+    return data;
+  }
+  const show = (el, msg) => { el.textContent = msg; el.classList.toggle('show', !!msg); };
+
+  // ---- sign up / log in ----
+  function setMode(m) {
+    mode = m;
+    document.querySelectorAll('.pf-tabs button').forEach((b) => b.classList.toggle('active', b.dataset.mode === m));
+    document.querySelectorAll('[data-only="signup"]').forEach((e) => { e.hidden = m !== 'signup'; });
+    $('authSubmit').textContent = m === 'signup' ? 'Create account' : 'Log in';
+    $('aPass').autocomplete = m === 'signup' ? 'new-password' : 'current-password';
+    show($('authError'), '');
+  }
+  document.querySelectorAll('.pf-tabs button').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
+  $('authForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    show($('authError'), '');
+    try {
+      if (!csrf) await api('GET', '/api/platform/csrf');
+      const body = { email: $('aEmail').value.trim(), password: $('aPass').value };
+      if (mode === 'signup') Object.assign(body, { name: $('aName').value.trim(), confirmPassword: $('aPass2').value });
+      const data = await api('POST', mode === 'signup' ? '/api/platform/signup' : '/api/platform/login', body);
+      $('aPass').value = $('aPass2').value = '';
+      // a brand-new owner goes straight into the setup wizard
+      if (mode === 'signup' || !(data.stores || []).length || (data.stores || []).some((s) => s.setupInProgress)) return location.assign('/setup.html');
+      showDash(data);
+    } catch (err) { show($('authError'), err.message); }
+  });
+
+  // ---- dashboard ----
+  function showDash(data) {
+    $('viewAuth').hidden = true;
+    $('viewDash').hidden = false;
+    $('navLogout').hidden = false;
+    $('navStart').textContent = 'My stores';
+    $('dashHello').textContent = 'Signed in as ' + data.owner.email;
+    renderStores(data.stores || []);
+  }
+  function renderStores(stores) {
+    $('noStores').hidden = stores.length > 0;
+    $('createWrap').hidden = stores.length > 0;
+    $('oneStore').hidden = stores.length === 0;
+    document.querySelectorAll('a.btn[href="#start"]').forEach((a) => { a.textContent = 'Open my store'; });
+    $('storeList').innerHTML = stores.map((s) => `
+      <div class="pf-store">
+        <div><b>${esc(s.name)}${s.isHome ? ' <span class="pf-home">Home page</span>' : ''}</b><small>${esc((s.isHome ? s.homeUrl : s.url).replace(/^https?:\/\//, ''))}</small></div>
+        <div class="pf-links">${s.setupInProgress ? `<a href="/setup.html?store=${s.id}">Continue setup</a>` : ''}<a href="${esc(s.isHome ? s.homeUrl : s.url)}" target="_blank" rel="noopener">View store</a><a href="${esc(s.adminUrl)}" target="_blank" rel="noopener">Admin</a></div>
+      </div>`).join('');
+  }
+  $('navLogout').addEventListener('click', async (e) => {
+    e.preventDefault();
+    await api('POST', '/api/platform/logout').catch(() => {});
+    csrf = '';
+    $('viewDash').hidden = true; $('viewAuth').hidden = false; $('navLogout').hidden = true; $('navStart').textContent = 'Get started';
+  });
+
+  // Already logged in?
+  api('GET', '/api/platform/me').then(showDash).catch(() => { api('GET', '/api/platform/csrf').catch(() => {}); });
+  setMode('signup');
+})();
+</script>
 </body>
 </html>
