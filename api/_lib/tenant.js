@@ -38,7 +38,7 @@ function companyId() {
 // ---------- store slugs ----------
 const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{1,38}[a-z0-9])$/;
 const RESERVED = new Set(['www', 'api', 'app', 'admin', 'platform', 'mail', 'smtp', 'ftp', 'static', 'assets',
-  'cdn', 'media', 'dashboard', 'login', 'signup', 'support', 'help', 'status', 'billing', 'blog', 'docs', 'test', 'demo-platform']);
+  'cdn', 'media', 'exit', 'dashboard', 'login', 'signup', 'support', 'help', 'status', 'billing', 'blog', 'docs', 'test', 'demo-platform']);
 function validateSlug(slug) {
   if (typeof slug !== 'string' || !SLUG_RE.test(slug)) {
     return 'The store address must be 3–40 characters: lowercase letters, numbers and hyphens, starting and ending with a letter or number.';
@@ -121,6 +121,14 @@ function storeUrl(req, slug) {
   return `${req.protocol}://${slug}.${host}`;
 }
 
+// Where the platform page lives, as seen from a store: the same host in path mode, otherwise the platform
+// domain (keeping the port, so it also works on localhost).
+function platformUrl(req) {
+  if (pathMode() || !platformDomain()) return `${req.protocol}://${req.get('host')}/platform.html`;
+  const port = (String(req.get('host') || '').match(/:\d+$/) || [''])[0];
+  return `${req.protocol}://${platformDomain()}${port}/platform.html`;
+}
+
 // ---------- per-store credentials ----------
 // Stored in the `settings` table under cfg_* keys. Secrets are AES-256-GCM
 // encrypted with a key derived from SECRETS_KEY (or SESSION_SECRET).
@@ -187,6 +195,6 @@ async function saveConfig(values, id = companyId()) {
 
 module.exports = {
   runWith, currentCompany, companyId, validateSlug, slugFromName, resolveHost, forgetCompany,
-  storeUrl, platformDomain, getConfig, saveConfig, CONFIG_FIELDS, pathMode, STORE_COOKIE,
+  storeUrl, platformUrl, platformDomain, getConfig, saveConfig, CONFIG_FIELDS, pathMode, STORE_COOKIE,
   findCompanyBySlug: (slug) => lookup('slug', slug)
 };

@@ -10,6 +10,8 @@ uses the same theme and the **same database**; rows are told apart by a
 The whole theme is dark, with glass cards and a frosted header. `js/fx.js` (loaded by `js/store.js`) adds the scroll effects: blurred colour glows that drift behind the page, sections that fade in out of a blur, a hero that blurs away as you scroll, and a pointer highlight on cards. They switch off for visitors who prefer reduced motion. A store's accent colour (admin → Site content → Branding) recolours buttons and glows.
 
 ## Themes
+A new owner picks a look in the **setup wizard (step 2, "Pick a look")**: the same six themes, applied to the store straight away (`PUT /api/platform/stores/:id/theme`, owner-scoped). It can be customized or swapped later in Admin → Themes, where the look it replaced is available under "Restore the previous theme".
+
 Each store chooses a storefront theme in **Admin → Themes**: a gallery (search, light/dark and layout filters), a live preview that uses the store's own products, a customizer, and **Save draft / Publish / Restore previous theme**.
 
 - A theme only changes presentation: colours, fonts, corner roundness, card style, products per row, banner size, which homepage sections show, and an optional announcement bar. Products, cart, checkout, orders and payments are the same code for every theme.
@@ -41,7 +43,9 @@ For only the look, use **Themes → Reset to original look** (type `delete`); it
 
 - **No wildcard DNS yet?** On `*.vercel.app` (or whenever `PLATFORM_DOMAIN` is unset, or `STORE_URL_MODE=path`)
   stores are entered at `https://<platform>/s/<slug>` (and `/s/<slug>/admin`): that remembers the store in a
-  cookie and shows it. Good for trying things out and small setups; only one store per browser at a time.
+  cookie and shows it (so the home page shows that store, not the platform, until you leave it). Good for trying things out and small setups; only one store per browser at a time.
+  **`/s/exit`** forgets the remembered store and goes back to the platform page; the platform page also offers it, and a store's admin has a **My stores** link back to the platform.
+  The platform login (`ys.platform` cookie, `/api/platform/*`) and the store logins (`ys.sid` cookie) are separate sessions, so opening your store does not log you out of the platform.
   For production use wildcard subdomains (`STORE_URL_MODE=subdomain`) or a custom domain per store.
 - `api/_lib/tenant.js` maps the request hostname to a `companies` row and keeps it for the rest
   of the request (`companyId()`); there is **no code path that runs a store query without it**.

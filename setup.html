@@ -43,6 +43,16 @@
   .wz-links{display:flex; gap:12px; justify-content:center; flex-wrap:wrap; margin-top:22px;}
   .wz-links a{display:inline-block; padding:12px 26px; border:1px solid var(--rust); color:#fff; border-radius:2px; font-size:.8rem; letter-spacing:1px; text-transform:uppercase;}
   .wz-links a.primary{background:var(--rust);}
+  .wz-themes{display:grid; grid-template-columns:repeat(auto-fill,minmax(210px,1fr)); gap:14px;}
+  .wz-theme{display:flex; flex-direction:column; text-align:left; padding:0; overflow:hidden; cursor:pointer; color:var(--ink); font-family:inherit;
+    background:var(--surface); border:2px solid var(--line); border-radius:12px; transition:border-color .2s, transform .2s;}
+  .wz-theme:hover{transform:translateY(-2px); border-color:rgba(255,255,255,.25);}
+  .wz-theme[aria-checked="true"]{border-color:var(--rust); box-shadow:0 0 0 3px rgba(125,95,191,.28);}
+  .wz-theme .theme-thumb{height:120px;}
+  .wz-theme-body{display:flex; flex-direction:column; gap:3px; padding:12px 14px 14px;}
+  .wz-theme-body small{font-size:.68rem; letter-spacing:.5px; text-transform:uppercase; color:var(--muted);}
+  .wz-theme-body em{font-style:normal; font-size:.8rem; color:var(--soft); line-height:1.45;}
+  .wz-theme[aria-checked="true"] .wz-theme-body strong::after{content:" \2713"; color:#6fd18a;}
   [hidden]{display:none !important;}
 </style>
 </head>
@@ -228,7 +238,51 @@
     return (urlTemplate || `${location.protocol}//{slug}.${host}`).replace('{slug}', slug);
   }
 
-  // ---------- steps 2-4: filled in by the following commits ----------
+  // ---------- step 2: pick a look ----------
+  // The same themes as Admin → Themes. Choosing one makes it the store's look right away (the store is not
+  // public yet); it can be customized or swapped later in the admin.
+  let themeList = null;
+  let chosenTheme = null;     // the id picked in this step (null = leave it as it is)
+  let currentTheme = 'aurora';
+
+  const thumb = (p) => `<div class="theme-thumb" style="background:${esc(p.bg)}">
+    <div class="tt-bar"><i style="background:${esc(p.text)}"></i><b style="background:${esc(p.text)}"></b><b style="background:${esc(p.text)}"></b></div>
+    <div class="tt-hero" style="background:linear-gradient(135deg,${esc(p.accent)},${esc(p.surface)})"><span style="background:${esc(p.accent)}"></span></div>
+    <div class="tt-row">${[0, 1, 2].map(() => `<div style="background:${esc(p.surface)};border-color:${esc(p.text)}22"><i style="background:${esc(p.accent)}"></i><b style="background:${esc(p.text)}"></b></div>`).join('')}</div>
+  </div>`;
+
+  async function renderStep2() {
+    $('wzCard').innerHTML = '<p class="cart-empty">Loading looks\u2026</p>';
+    try { if (!themeList) themeList = (await api('GET', '/api/platform/themes')).themes; }
+    catch (err) { $('wzCard').innerHTML = `<p class="auth-error show">${esc(err.message)}</p>`; return; }
+    const selected = () => chosenTheme || currentTheme;
+    $('wzCard').innerHTML = `
+      <h1>Pick a look</h1>
+      <p class="wz-sub">Choose how your store looks. You can change the colours, fonts and layout, or switch to another theme, any time in your admin.</p>
+      <div class="wz-themes" role="radiogroup" aria-label="Store look">
+        ${themeList.map((t) => `
+          <button type="button" class="wz-theme" role="radio" data-theme="${esc(t.id)}" aria-checked="${t.id === selected()}">
+            ${thumb(t.preview)}
+            <span class="wz-theme-body"><strong>${esc(t.name)}</strong>
+              <small>${esc(t.layout)} \u00b7 ${t.mode === 'dark' ? 'Dark' : 'Light'} \u00b7 Mobile ready</small>
+              <em>${esc(t.blurb)}</em></span>
+          </button>`).join('')}
+      </div>
+      ${nav({ skip: true, nextLabel: 'Use this look' })}`;
+    const mark = () => $('wzCard').querySelectorAll('.wz-theme').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.theme === selected())));
+    $('wzCard').querySelectorAll('.wz-theme').forEach((b) => b.addEventListener('click', () => { chosenTheme = b.dataset.theme; mark(); showError(''); }));
+    wire({
+      async next() {
+        if (chosenTheme && chosenTheme !== currentTheme) {
+          await api('PUT', `/api/platform/stores/${store.id}/theme`, { id: chosenTheme, settings: {} });
+          currentTheme = chosenTheme;
+        }
+        return true;
+      }
+    });
+  }
+
+  // ---------- steps 3-4: filled in by the following commits ----------
   function renderComing(title, text, { last } = {}) {
     $('wzCard').innerHTML = `
       <h1>${esc(title)}</h1>
@@ -256,7 +310,7 @@
     drawProgress();
     if (step >= DONE) return renderDone();
     if (step === 1) return renderStep1();
-    if (step === 2) return renderComing('Pick a look', 'Choose a starting style for your store: colours, wording and sample categories.');
+    if (step === 2) return renderStep2();
     if (step === 3) return renderComing('Add your products', 'Add a product, import a spreadsheet, or start with samples.');
     return renderComing('Get paid & ship', 'Choose how customers pay and what delivery costs.', { last: true });
   }
@@ -272,6 +326,7 @@
         const o = await api('GET', `/api/platform/stores/${pick.id}/onboarding`);
         store = o.store;
         furthest = Math.min(o.step, DONE);
+        currentTheme = o.theme || 'aurora';
         step = o.completed ? DONE : Math.min(Math.max(o.step, 2), STEPS.length);
         if (o.completed && !wanted) { location.replace('/platform.html'); return; }
       }

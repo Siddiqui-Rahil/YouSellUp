@@ -21,7 +21,7 @@ const PgSessionStore = require('./_lib/pgSessionStore');
 const { getProduct, getProducts, getProductBySlug, listCatalog, listAll } = require('./_lib/catalog');
 const { sendOrderConfirmation, sendShippedEmail } = require('./_lib/email');
 const { checkPincode, hasToken } = require('./_lib/delhivery');
-const { runWith, companyId, currentCompany, resolveHost, getConfig, saveConfig, forgetCompany, platformDomain, pathMode, STORE_COOKIE, findCompanyBySlug, validateSlug, CONFIG_FIELDS } = require('./_lib/tenant');
+const { runWith, companyId, currentCompany, resolveHost, getConfig, saveConfig, forgetCompany, platformDomain, platformUrl, pathMode, STORE_COOKIE, findCompanyBySlug, validateSlug, CONFIG_FIELDS } = require('./_lib/tenant');
 const registerPlatform = require('./_lib/platform');
 const themes = require('./_lib/themes');
 const { FIELDS: CMS_FIELDS, BY_KEY: CMS_BY_KEY } = require('./_lib/cms');
@@ -96,6 +96,8 @@ app.use(helmet({
 app.get(/^\/s\/([a-z0-9-]{3,40})(\/[^?]*)?$/, ah(async (req, res) => {
   if (!pathMode()) return res.status(404).end();
   const slug = req.params[0];
+  // /s/exit: stop showing this browser's remembered store and go back to the platform
+  if (slug === 'exit') { res.clearCookie(STORE_COOKIE, { path: '/' }); return res.redirect(302, '/platform.html'); }
   const company = validateSlug(slug) ? null : await findCompanyBySlug(slug);
   if (!company || company.status !== 'active') {
     return res.status(404).type('html').send('<!doctype html><title>Store not found</title><p style="font-family:sans-serif;text-align:center;margin-top:30vh">Store not found.</p>');
@@ -111,9 +113,13 @@ const keepRawBody = (req, res, buf) => { req.rawBody = buf; };
 const smallJson = express.json({ limit: '100kb', verify: keepRawBody });
 const photoJson = express.json({ limit: '4.4mb', verify: keepRawBody }); // admin photo uploads (base64)
 app.use((req, res, next) => (/^\/api\/admin\/(products\/\d+\/images|images\/\d+\/replace|site-image\/[a-z0-9_]+)$/.test(req.path) ? photoJson : smallJson)(req, res, next));
-app.use(session({
-  store: new PgSessionStore(),
-  name: 'ys.sid',
+// Two separate logins with two cookies: the platform (store owners, /api/platform/*) and the stores
+// (customers and store admins, everything else). On a host that serves both (path mode, *.vercel.app) this keeps
+// them apart, so opening your store does not log you out of the platform, and back again.
+const sessionStore = new PgSessionStore();
+const makeSession = (name) => session({
+  store: sessionStore,
+  name,
   secret: process.env.SESSION_SECRET || 'ys-dev-secret-change-me',
   resave: false,
   saveUninitialized: false,
@@ -123,7 +129,9 @@ app.use(session({
     secure: IS_PROD,
     maxAge: 7 * 24 * 60 * 60 * 1000 // 7 days
   }
-}));
+});
+const storeSession = makeSession('ys.sid'), platformSession = makeSession('ys.platform');
+app.use((req, res, next) => (req.path.startsWith('/api/platform/') ? platformSession : storeSession)(req, res, next));
 
 // ---------- Which store is this request for? ----------
 // Decided by hostname (see _lib/tenant.js). It runs after body parsing and the
@@ -176,7 +184,7 @@ app.get('/api/store', ah(async (req, res) => {
     if (draft) { chosen = draft; previewing = true; }
   }
   res.json({
-    platform: false, preview: !!req.preview,
+    platform: false, preview: !!req.preview, platformUrl: platformUrl(req),
     store: {
       name: c.name, slug: c.slug,
       color: color && COLOR_RE.test(color) ? color : null,

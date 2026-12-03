@@ -10,6 +10,7 @@
 const bcrypt = require('bcryptjs');
 const { query, transaction } = require('./db');
 const { validateSlug, slugFromName, storeUrl, forgetCompany } = require('./tenant');
+const themes = require('./themes');
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MAX_STORES_PER_OWNER = 5;
@@ -112,7 +113,7 @@ function registerPlatform(app, { ah, authLimiter, lightLimiter, requireCsrf, ens
 
   app.post('/api/platform/logout', (req, res) => {
     req.session.destroy(() => {
-      res.clearCookie('ys.sid');
+      res.clearCookie('ys.platform');
       res.json({ ok: true });
     });
   });
@@ -174,10 +175,33 @@ function registerPlatform(app, { ah, authLimiter, lightLimiter, requireCsrf, ens
     if (!s) return res.status(404).json({ error: 'Store not found.' });
     const o = (await query('SELECT step, template, data, completed_at FROM onboarding_state WHERE company_id = $1', [s.id])).rows[0];
     const url = storeUrl(req, s.slug);
+    const t = (await query("SELECT value FROM settings WHERE company_id = $1 AND key = 'theme_published'", [s.id])).rows[0];
+    let theme = themes.DEFAULT_THEME;
+    try { const c = t && themes.cleanTheme(JSON.parse(t.value)).value; if (c) theme = c.id; } catch (e) { /* fall back to the default */ }
     res.json({
       store: { id: s.id, slug: s.slug, name: s.name, url, adminUrl: url + '/admin' },
-      step: o ? o.step : 5, template: o ? o.template : null, data: o ? o.data : {}, completed: o ? !!o.completed_at : true
+      step: o ? o.step : 5, template: o ? o.template : null, theme, data: o ? o.data : {}, completed: o ? !!o.completed_at : true
     });
+  }));
+
+  // The looks an owner can pick from while setting up a store (the same list as Admin → Themes).
+  app.get('/api/platform/themes', requireOwner, (req, res) => { res.json({ themes: themes.publicThemes() }); });
+
+  // Choose a store's look during setup. The store is not open to the public yet, so the theme takes effect
+  // straight away; the owner can change or customize it later in Admin → Themes (and restore the old one there).
+  app.put('/api/platform/stores/:id/theme', requireOwner, requireCsrf, ah(async (req, res) => {
+    const s = await ownedStore(req, req.params.id);
+    if (!s) return res.status(404).json({ error: 'Store not found.' });
+    const t = themes.cleanTheme(req.body);
+    if (t.error) return res.status(400).json({ error: t.error });
+    const old = (await query("SELECT value FROM settings WHERE company_id = $1 AND key = 'theme_published'", [s.id])).rows[0];
+    const put = (key, value) => query(`INSERT INTO settings (company_id, key, value) VALUES ($1, $2, $3)
+      ON CONFLICT (company_id, key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`, [s.id, key, value]);
+    if (old) await put('theme_previous', old.value);
+    await put('theme_published', JSON.stringify({ id: t.value.id, settings: t.value.settings }));
+    await query("DELETE FROM settings WHERE company_id = $1 AND key = 'theme_draft'", [s.id]);
+    await query('UPDATE onboarding_state SET template = $2, updated_at = now() WHERE company_id = $1', [s.id, t.value.id]);
+    res.json({ ok: true, theme: t.value });
   }));
 
   // Save progress: { step?: 1-5, template?: string|null, data?: {small object}, complete?: true }

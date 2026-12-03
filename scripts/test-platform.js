@@ -122,10 +122,34 @@ const server = http.createServer(app).listen(0, async () => {
     r = await pa.call('PUT', `/api/platform/stores/${idA}`, { slug: SA2 }); ok(r.status === 400, 'the address is locked once setup is complete');
     r = await pa.call('GET', '/api/platform/me'); ok(r.json.stores.find((s) => s.id === idA).setupInProgress === false, 'a finished store is no longer "in progress"');
 
+    section('Wizard step 2: pick a look');
+    const SX = 'tx' + run;
+    r = await pa.call('POST', '/api/platform/stores', { name: 'Look Test', slug: SX }); ok(r.status === 200, 'a store is created to try the look picker on');
+    const idX = r.json.store.id;
+    r = await mk('ys.test').call('GET', '/api/platform/themes'); ok(r.status === 401, 'the look list needs an owner login');
+    r = await pa.call('GET', '/api/platform/themes'); ok(r.status === 200 && r.json.themes.length === 6 && r.json.themes.every((t) => t.preview && t.name), 'an owner gets the six themes');
+    r = await pa.call('GET', `/api/platform/stores/${idX}/onboarding`); ok(r.json.theme === 'aurora', 'a new store starts on the default look');
+    r = await pa.call('PUT', `/api/platform/stores/${idX}/theme`, { id: 'nope' }); ok(r.status === 400, 'an unknown theme is refused');
+    r = await pa.call('PUT', `/api/platform/stores/${idX}/theme`, { id: 'terra', settings: { accent: 'red' } }); ok(r.status === 400, 'an invalid setting is refused');
+    r = await noCsrf.call('PUT', `/api/platform/stores/${idX}/theme`, { id: 'terra' }); ok(r.status === 403, 'choosing a look needs a CSRF token');
+    r = await pb.call('PUT', `/api/platform/stores/${idX}/theme`, { id: 'terra' }); ok(r.status === 404, "another owner cannot change this store's look");
+    r = await mk('ys.test').call('PUT', `/api/platform/stores/${idX}/theme`, { id: 'terra' }); ok(r.status === 401 || r.status === 403, 'a logged-out visitor cannot choose a look');
+    r = await mk(`${SX}.ys.test`).call('GET', '/api/store'); ok(r.json.theme.id === 'aurora', 'the store still shows the default after all those refusals');
+    r = await pa.call('PUT', `/api/platform/stores/${idX}/theme`, { id: 'terra', settings: {} }); ok(r.status === 200 && r.json.theme.id === 'terra', 'the owner picks Terra');
+    r = await mk(`${SX}.ys.test`).call('GET', '/api/store'); ok(r.json.theme.id === 'terra' && r.json.theme.mode === 'light', "the store's storefront now uses Terra");
+    r = await pa.call('GET', `/api/platform/stores/${idX}/onboarding`); ok(r.json.theme === 'terra' && r.json.template === 'terra', 'the wizard remembers the choice (so it is pre-selected on resume)');
+    r = await pa.call('PUT', `/api/platform/stores/${idX}/theme`, { id: 'neon' }); ok(r.status === 200, 'the owner changes their mind');
+    r = await mk(`${SX}.ys.test`).call('GET', '/api/store'); ok(r.json.theme.id === 'neon', 'the store now uses Neon');
+    const prevRow = (await query("SELECT value FROM settings WHERE company_id = $1 AND key = 'theme_previous'", [idX])).rows[0];
+    ok(prevRow && JSON.parse(prevRow.value).id === 'terra', 'the look it replaced is kept as "previous", so Admin → Themes can restore it');
+    const loginX = mk(`${SX}.ys.test`); await loginX.call('POST', '/api/login', { email: mailA, password: 'password-A1' });
+    r = await loginX.call('GET', '/api/admin/themes'); ok(r.json.published.id === 'neon' && r.json.previous.id === 'terra', 'Admin → Themes shows the picked look as live, with the old one restorable');
+
     section('Store addresses');
     const A = mk(`${SA}.ys.test`), B = mk(`${SB}.ys.test`), X = mk('nope-' + run + '.ys.test');
     r = await X.call('GET', '/api/store'); ok(r.status === 404, 'unknown store → 404');
     r = await A.call('GET', '/api/store'); ok(r.json.store.name === 'Alpha Shop', 'store info');
+    ok(r.json.platformUrl === 'http://ys.test/platform.html', 'a store page is told where the platform is (the platform domain)');
     r = await A.call('POST', '/api/platform/login', {}); ok(r.status === 404, 'platform API hidden on a store address');
     r = await A.call('POST', '/api/login', { email: mailA, password: 'password-A1' }); ok(r.status === 200 && r.json.user.isAdmin, 'owner A is admin of their store');
     r = await B.call('POST', '/api/login', { email: mailA, password: 'password-A1' }); ok(r.status === 401, "owner A's login does not work on store B");
@@ -281,11 +305,19 @@ const server = http.createServer(app).listen(0, async () => {
     r = await P.call('GET', `/s/${SA}/admin?x=1`); ok(r.status === 302 && r.headers.location === '/admin?x=1', '/s/<store>/admin picks the store and redirects to /admin');
     r = await P.call('GET', '/api/store'); ok(r.json.store && r.json.store.slug === SA && r.json.preview === true, 'the store is remembered');
     r = await P.call('GET', '/api/catalog'); ok(r.json.products[0].price === 100, 'store API now serves that store');
+    r = await P.call('GET', '/api/store'); ok(r.json.platformUrl === 'http://ys.vercel.app/platform.html', 'in path mode the platform is on the same host');
+    r = await mk('ys.vercel.app').call('GET', '/api/platform/slug-check?slug=exit'); ok(r.json.available === false, '"exit" cannot be used as a store address');
     r = await P.call('GET', `/s/${SB}`); r = await P.call('GET', '/api/catalog'); ok(r.json.products[0].price === 999, 'switching store switches the data');
     r = await mk('ys.vercel.app').call('GET', `/s/${SA}//evil.com`); ok(r.status === 302 && r.headers.location === '/evil.com', 'no open redirect through //');
     r = await mk('ys.vercel.app').call('GET', '/s/does-not-exist-' + run); ok(r.status === 404, 'unknown store in path mode → 404');
     r = await P.call('GET', '/api/platform/me'); ok(r.status === 401, 'platform API stays reachable while a store is selected');
     r = await P.call('POST', '/api/platform/stores', { name: 'Gamma', slug: 'tg' + run }); r = await mk('ys.vercel.app').call('GET', '/api/platform/slug-check?slug=tc' + run); ok(r.json.available, 'slug check works in path mode');
+    r = await P.call('POST', '/api/platform/login', { email: mailA, password: 'password-A1' }); ok(r.status === 200, '(path mode) the owner logs in on the platform');
+    await P.call('GET', `/s/${SA}`); r = await P.call('POST', '/api/login', { email: mailA, password: 'password-A1' }); ok(r.status === 200 && r.json.user.isAdmin, '... and into that store as its admin, from the same browser');
+    r = await P.call('GET', '/api/platform/me'); ok(r.status === 200, 'opening the store did not log the owner out of the platform');
+    r = await P.call('GET', '/api/me'); ok(r.status === 200 && r.json.user.isAdmin, 'and the platform login did not log the admin out of the store');
+    r = await P.call('GET', '/s/exit'); ok(r.status === 302 && r.headers.location === '/platform.html', '/s/exit sends the browser back to the platform page');
+    r = await P.call('GET', '/api/store'); ok(r.json.platform === true, 'after /s/exit the home page is the platform again (the remembered store is forgotten)');
 
     section('Concurrency');
     process.env.STORE_URL_MODE = 'subdomain'; process.env.PLATFORM_DOMAIN = 'ys.test'; tenant.forgetCompany();
@@ -380,7 +412,7 @@ const server = http.createServer(app).listen(0, async () => {
   }
   // Remove everything the test created (all tables cascade from the company).
   try {
-    await query("DELETE FROM companies WHERE slug = ANY($1)", [[SA, SB, 'tg' + run, 'tw' + run]]);
+    await query("DELETE FROM companies WHERE slug = ANY($1)", [[SA, SB, 'tg' + run, 'tw' + run, 'tx' + run]]);
     await query('DELETE FROM platform_owners WHERE email = ANY($1)', [[mailA, mailB]]);
   } catch (e) { console.error('Cleanup failed:', e.message); }
   server.close();

@@ -45,7 +45,12 @@
       if (onPlatformPage) { if (!data.preview) location.replace('/'); return data; }
       window.ffStoreName = data.store.name;
       lastStore = data.store;
-      if (onAdminPage) { accent(data.store.color, 'dark'); window.ffBrandColor = data.store.color || '#7d5fbf'; }
+      if (onAdminPage) {
+        accent(data.store.color, 'dark'); window.ffBrandColor = data.store.color || '#7d5fbf';
+        // a way back to the platform (all your stores) from a store's admin
+        const link = () => { const a = document.getElementById('adminPlatform'); if (a && data.platformUrl) { a.href = data.platformUrl; a.hidden = false; } };
+        if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', link); else link();
+      }
       else {
         if (!gotLive) applyTheme(data.theme, data.store);
         if (!previewing) { try { localStorage.setItem(CACHE_KEY, JSON.stringify({ slug: data.store.slug, color: data.store.color, theme: data.theme })); } catch (e) { /* storage full or blocked */ } }

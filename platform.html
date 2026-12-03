@@ -117,6 +117,22 @@
 <div class="pf-foot">&copy; YouSellUp</div>
 
 <script>
+// On a host without per-store addresses (e.g. *.vercel.app) the browser remembers the last store you opened and
+// shows it at the home page. Say so, and offer the way back.
+(function () {
+  if (!window.ffStorePromise) return;
+  window.ffStorePromise.then((d) => {
+    if (!d || !d.preview || !d.store) return;
+    const bar = document.createElement('div');
+    bar.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:200;background:#1d1a31;color:#ece8f7;font:.8rem Poppins,sans-serif;text-align:center;padding:8px 12px;border-bottom:1px solid rgba(255,255,255,.14)';
+    const msg = document.createTextNode('This browser is currently showing the store \u201c' + d.store.name + '\u201d at the home page. ');
+    const a = document.createElement('a');
+    a.href = '/s/exit'; a.textContent = 'Show the YouSellUp home page instead'; a.style.cssText = 'color:#b9a6ff;text-decoration:underline;font-weight:600';
+    bar.append(msg, a); document.body.prepend(bar);
+  });
+})();
+</script>
+<script>
 (function () {
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
