@@ -301,6 +301,7 @@
     prices: 'M6 3h12M6 8h12M6 13l8.5 8M6 13h3c6.667 0 6.667-10 0-10',
     categories: 'M3 3h7v7H3zM14 3h7v7h-7zM14 14h7v7h-7zM3 14h7v7H3z',
     order: 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01',
+    design: 'M3 3h18v6H3zM3 13h8v8H3zM15 13h6M15 17h6M15 21h6',
     themes: 'M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z',
     site: 'M12 20h9M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4z',
     settings: 'M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6',
@@ -311,7 +312,7 @@
   const NAV = [
     { group: 'Overview', items: [['home', 'Home']] },
     { group: 'Selling', items: [['orders', 'Orders'], ['products', 'Products'], ['inventory', 'Stock'], ['prices', 'Prices'], ['categories', 'Categories'], ['order', 'Arrange products']] },
-    { group: 'Design', items: [['themes', 'Themes'], ['site', 'Homepage content']] },
+    { group: 'Design', items: [['design', 'Store Design'], ['themes', 'Themes'], ['site', 'Homepage content']] },
     { group: 'Store', items: [['settings', 'Store settings'], ['delivery', 'Delivery charges']] },
     { group: 'More', items: [['activity', 'History'], ['guide', 'Help & guides']] }
   ];
@@ -324,6 +325,7 @@
     prices: ['Prices', 'Change prices one at a time, or many at once.'],
     categories: ['Categories', 'The filter buttons above your products, for example “Skincare” or “Gifts”.'],
     order: ['Arrange products', 'Drag your products into the order customers will see them in.'],
+    design: ['Store Design', 'How your homepage is put together: the banner, how categories look and where they go, and where “About us” sits.'],
     themes: ['Themes', 'Choose how your store looks. Your products, prices and checkout stay exactly the same.'],
     site: ['Homepage content', 'The words and pictures on your homepage. Open a card, change what you like and press its Save button.'],
     settings: ['Store settings', 'Your store’s name and address, how you get paid, delivery and emails.'],
@@ -374,7 +376,7 @@
     $('#adminHead').innerHTML = `<h1>${esc(tab === 'home' ? 'Welcome back' : title)}</h1><p>${esc(text)}</p>`;
     try { history.replaceState(null, '', '#' + tab); } catch (e) { /* not important */ }
     if (opts.top) window.scrollTo(0, 0);
-    ({ home: renderHome, orders: renderOrders, inventory: renderInventory, prices: renderPrices, products: renderProducts, categories: renderCategories, order: renderOrder, delivery: renderDelivery, settings: renderSettings, themes: renderThemes, site: renderSite, activity: renderActivity, guide: renderGuide })[tab]();
+    ({ home: renderHome, orders: renderOrders, inventory: renderInventory, prices: renderPrices, products: renderProducts, categories: renderCategories, order: renderOrder, delivery: renderDelivery, settings: renderSettings, themes: renderThemes, design: renderDesign, site: renderSite, activity: renderActivity, guide: renderGuide })[tab]();
   }
 
   const thumb = (p) => p.image
@@ -1174,10 +1176,9 @@
             <p class="admin-muted">Switching theme clears your customizations below.</p></div>
           <h3 class="theme-h3">Customize</h3>
           ${[['Colours and fonts', ['accent', 'heading_font', 'body_font']],
-             ['Top of your homepage', ['hero', 'tiles', 'hero_dim', 'slideshow', 'hero_text', 'hero_link', 'announcement']],
-             ['Sections', ['order', 'show_story', 'show_shop_heading', 'show_categories', 'show_contact']],
+             ['Announcement', ['announcement']],
              ['Products', ['grid', 'card', 'radius', 'show_badges']]].map(([h, keys]) => `<h4 class="theme-h4">${h}</h4>${keys.map(control).join('')}`).join('')}
-          <p class="admin-muted">Banner pictures: upload or remove them under <strong>Homepage content → Top banner</strong>. Only the pictures you upload are shown.</p>
+          <p class="admin-muted">The banner, categories and the order of your homepage sections are in <strong>Store Design</strong>. Banner pictures are in <strong>Homepage content</strong>.</p>
           <p class="admin-muted">Your logo and homepage text are in <strong>Site content</strong>. They work with every theme.</p>
           <div class="theme-actions">
             <button type="button" class="btn-small" id="thSave" ${editDirty ? '' : 'disabled'}>Save draft</button>
@@ -1662,6 +1663,145 @@
     if (opts.quiet) window.scrollTo(0, keepY);
   }
 
+  // ---------- Store Design: what the homepage is made of, and in what order ----------
+  // The banner, how categories look and where they go, where "About us" goes, and which sections show. These are saved
+  // straight to the live theme (not the theme draft), so Save applies at once. A live preview sits beside the cards.
+  async function renderDesign() {
+    const panel = $('#adminPanel');
+    panel.innerHTML = '<p class="cart-empty">Loading…</p>';
+    let layout;
+    try { layout = await api('GET', '/api/admin/layout'); } catch (err) { panel.innerHTML = ''; return fail(err); }
+    const defaults = layout.theme.defaults || {};
+    const KEYS = ['hero', 'hero_dim', 'slideshow', 'hero_text', 'hero_link', 'show_categories', 'cat_format', 'cat_place', 'story_pos', 'show_shop_heading', 'show_story', 'show_contact'];
+    const lay = { ...(layout.theme.settings || {}) };
+    // older stores used hero "categories", tiles and order: show them as the new choices (they are replaced when saved)
+    if (lay.hero === 'categories') { lay.hero = 'hidden'; if (!lay.cat_format) { lay.cat_format = 'tiles'; lay.cat_place = lay.cat_place || 'top'; } }
+    if (lay.tiles === 'yes' && !lay.cat_format) { lay.cat_format = 'tiles'; lay.cat_place = lay.cat_place || 'top'; }
+    if (lay.order === 'shop_first' && !lay.story_pos) lay.story_pos = 'below';
+    delete lay.tiles; delete lay.order;
+
+    const get = {
+      hero: () => lay.hero || defaults.hero || 'full', cat_format: () => lay.cat_format || 'chips', cat_place: () => lay.cat_place || 'shop',
+      story_pos: () => lay.story_pos || 'above', hero_dim: () => lay.hero_dim || ''
+    };
+    const on = (k) => lay[k] !== false;
+    const opt = (group, v, title, desc, pic) => `<button type="button" class="lay-opt" role="radio" data-lay="${group}" data-v="${v}"><span class="lay-pic lp-${group}-${v}">${pic}</span><b>${title}</b><small>${desc}</small></button>`;
+    const flag = (k, text) => `<label class="admin-check"><input type="checkbox" data-flag="${k}"> ${text}</label>`;
+    const row = (n) => `<span class="lp-row">${'<i></i>'.repeat(n)}</span>`;
+
+    panel.innerHTML = `<div class="site-split" id="designSplit"><div class="site-edit">
+      <div class="hc-top">
+        <p class="admin-muted">Choose how your homepage is put together. The preview shows each change as you click; <strong>Save</strong> makes it live.</p>
+        <button type="button" class="btn-small site-peek" id="designPeek">Show preview</button>
+        <a class="btn-small btn-ghost" href="/index.html" target="_blank" rel="noopener">See my store ↗</a>
+      </div>
+
+      <section class="st-card hc-card"><div class="st-head"><span class="st-icon hc-num">1</span><div class="st-title"><h2>Banner</h2><p>The big picture at the top. Keep it, make it shorter, or remove it so products (or categories) show first. Banner pictures are added under Homepage content.</p></div></div>
+        <div class="st-body">
+          <div class="lay-opts" role="radiogroup" aria-label="Banner">
+            ${opt('hero', 'full', 'Big banner', 'Your banner pictures, full height.', '<i class="lp-ban"></i>' + row(3))}
+            ${opt('hero', 'compact', 'Short banner', 'A slimmer banner so products show sooner.', '<i class="lp-ban sm"></i>' + row(3))}
+            ${opt('hero', 'hidden', 'No banner', 'Removed. The page starts with your categories or products.', row(3) + row(3))}
+          </div>
+          <div id="bannerExtras">
+            <h3 class="theme-h4">Banner options</h3>
+            <div class="site-field"><label class="site-label" for="dsDim">Darkness over the pictures</label>
+              <select id="dsDim"><option value="">Theme default</option><option value="none">None (show the picture as it is)</option><option value="light">Light</option><option value="medium">Medium</option><option value="strong">Strong</option></select></div>
+            <div class="lay-checks">${flag('slideshow', 'Fade between banner pictures')}${flag('hero_text', 'Show the headline and button on the banner')}</div>
+            <div class="site-field"><label class="site-label" for="dsLink">Where a click on the banner goes (optional)</label>
+              <input type="text" id="dsLink" maxlength="200" placeholder="e.g. /?category=skincare or https://…"></div>
+          </div>
+        </div></section>
+
+      <section class="st-card hc-card"><div class="st-head"><span class="st-icon hc-num">2</span><div class="st-title"><h2>Categories</h2><p>Let customers browse by category. Choose how they look and where on the page they go.</p></div></div>
+        <div class="st-body">
+          <div class="lay-checks">${flag('show_categories', 'Show categories on my homepage')}</div>
+          <div id="catOptions">
+            <h3 class="theme-h4">How they look</h3>
+            <div class="lay-opts" role="radiogroup" aria-label="Category format">
+              ${opt('cat_format', 'chips', 'Buttons', 'Small buttons in a row: All, Skincare, Makeup…', '<span class="lp-chips"><i></i><i></i><i></i><i></i></span>' + row(3))}
+              ${opt('cat_format', 'tiles', 'Picture tiles', 'A big picture for each category.', row(2).replace(/<i><\/i>/g, '<i class="t"></i>') + row(3))}
+              ${opt('cat_format', 'circles', 'Round pictures', 'Round photos in a row you can swipe.', '<span class="lp-circles"><i></i><i></i><i></i><i></i></span>' + row(3))}
+              ${opt('cat_format', 'dropdown', 'Dropdown list', 'One tidy menu. Good when you have many categories.', '<span class="lp-select"><i></i><b></b></span>' + row(3))}
+            </div>
+            <h3 class="theme-h4">Where they go</h3>
+            <div class="lay-opts" role="radiogroup" aria-label="Category placement">
+              ${opt('cat_place', 'top', 'Below the banner', 'First thing visitors see after the banner.', '<i class="lp-ban sm"></i><i class="lp-hl"></i>' + row(3))}
+              ${opt('cat_place', 'shop', 'Above the products', 'Right over the product grid (the usual place).', '<i class="lp-ban sm"></i><i class="lp-hl"></i>' + row(3))}
+              ${opt('cat_place', 'bottom', 'Below the products', 'After all your products.', '<i class="lp-ban sm"></i>' + row(3) + '<i class="lp-hl"></i>')}
+            </div>
+          </div>
+        </div></section>
+
+      <section class="st-card hc-card"><div class="st-head"><span class="st-icon hc-num">3</span><div class="st-title"><h2>Sections</h2><p>Where “About us” goes, and which parts of the page show.</p></div></div>
+        <div class="st-body">
+          <h3 class="theme-h4">Where “About us” goes</h3>
+          <div class="lay-opts" role="radiogroup" aria-label="About us placement">
+            ${opt('story_pos', 'above', 'Above the products', 'Visitors read about you first.', '<i class="lp-ban sm"></i><i class="lp-hl"></i>' + row(3))}
+            ${opt('story_pos', 'below', 'Below the products', 'Products first, your story after.', '<i class="lp-ban sm"></i>' + row(3) + '<i class="lp-hl"></i>')}
+            ${opt('story_pos', 'end', 'At the very end', 'After the contact section, at the bottom.', '<i class="lp-ban sm"></i>' + row(3) + '<i class="lp-bar"></i><i class="lp-hl"></i>')}
+          </div>
+          <h3 class="theme-h4">Show or hide</h3>
+          <div class="lay-checks">${flag('show_story', 'The “About us” section')}${flag('show_shop_heading', 'The “Our products” heading')}${flag('show_contact', 'The contact section')}</div>
+        </div></section>
+
+      <div class="admin-card design-save"><button type="button" class="btn-small" id="designSave">Save store design</button><span class="st-msg" id="designMsg" role="status" aria-live="polite"></span></div>
+      </div>
+      <aside class="theme-preview site-preview" aria-label="Preview of your store">
+        <div class="theme-preview-bar"><strong>Preview</strong>
+          <div class="theme-devices" role="group" aria-label="Preview size">
+            <button type="button" class="${previewDevice === 'desktop' ? 'active' : ''}" data-device="desktop">Desktop</button>
+            <button type="button" class="${previewDevice === 'mobile' ? 'active' : ''}" data-device="mobile">Phone</button>
+          </div></div>
+        <div class="theme-frame-wrap ${previewDevice}"><iframe id="thFrame" name="ys-preview" src="/index.html" title="Store preview"></iframe></div>
+        <p class="admin-muted">Your real store. Changes show here as you click; they are only live once you press Save.</p>
+      </aside></div>`;
+
+    const frame = $('#thFrame');
+    const push = () => { if (frame && frame.contentWindow) frame.contentWindow.postMessage({ type: 'ys-theme', theme: { ...layout.theme, settings: { ...lay } } }, location.origin); };
+    const paint = () => {
+      panel.querySelectorAll('[data-lay]').forEach((b) => b.setAttribute('aria-checked', String(get[b.dataset.lay]() === b.dataset.v)));
+      panel.querySelectorAll('[data-flag]').forEach((c) => { c.checked = on(c.dataset.flag); });
+      $('#dsDim').value = get.hero_dim();
+      $('#dsLink').value = lay.hero_link || '';
+      $('#bannerExtras').hidden = get.hero() === 'hidden';
+      $('#catOptions').hidden = !on('show_categories');
+    };
+    paint();
+    frame.addEventListener('load', () => { setTimeout(push, 400); setTimeout(push, 1300); });
+    fitFrame();
+    if (!window.ffThemeResize) { window.ffThemeResize = true; window.addEventListener('resize', () => fitFrame()); }
+
+    panel.querySelectorAll('[data-lay]').forEach((b) => b.addEventListener('click', () => { lay[b.dataset.lay] = b.dataset.v; paint(); push(); }));
+    panel.querySelectorAll('[data-flag]').forEach((c) => c.addEventListener('change', () => { if (c.checked) delete lay[c.dataset.flag]; else lay[c.dataset.flag] = false; paint(); push(); }));
+    $('#dsDim').addEventListener('change', (e) => { if (e.target.value) lay.hero_dim = e.target.value; else delete lay.hero_dim; push(); });
+    $('#dsLink').addEventListener('input', (e) => { const v = e.target.value.trim(); if (v) lay.hero_link = v; else delete lay.hero_link; push(); });
+    panel.querySelectorAll('[data-device]').forEach((b) => b.addEventListener('click', () => {
+      previewDevice = b.dataset.device;
+      panel.querySelectorAll('[data-device]').forEach((x) => x.classList.toggle('active', x === b));
+      panel.querySelector('.theme-frame-wrap').className = 'theme-frame-wrap ' + previewDevice;
+      fitFrame();
+    }));
+    $('#designPeek').addEventListener('click', () => {
+      const shown = $('#designSplit').classList.toggle('show-preview');
+      $('#designPeek').textContent = shown ? 'Hide preview' : 'Show preview';
+      if (shown) { fitFrame(); push(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
+    });
+    $('#designSave').addEventListener('click', async () => {
+      const b = $('#designSave'), msg = $('#designMsg');
+      b.disabled = true; msg.className = 'st-msg'; msg.textContent = 'Saving…';
+      const settings = { tiles: null, order: null };
+      KEYS.forEach((k) => { settings[k] = k in lay ? lay[k] : null; });
+      try {
+        const out = await api('PUT', '/api/admin/layout', { settings });
+        layout = out;
+        msg.className = 'st-msg ok'; msg.textContent = '✓ Saved. Your store now looks like this.';
+        toast('Store design saved.');
+      } catch (err) { msg.className = 'st-msg bad'; msg.textContent = err.message; }
+      b.disabled = false;
+    });
+  }
+
   // ---------- Homepage content: the words and pictures on the homepage ----------
   // One card per part of the homepage. Every text box shows what the page says now (or will say, if nothing is saved),
   // so people edit rather than stare at an empty box. Each card has its own Save; pictures save as soon as they are uploaded.
@@ -1671,8 +1811,8 @@
     const panel = $('#adminPanel');
     const keepY = window.scrollY;
     panel.innerHTML = '<p class="cart-empty">Loading…</p>';
-    let data, layout;
-    try { [data, layout] = await Promise.all([api('GET', '/api/admin/site-content'), api('GET', '/api/admin/layout')]); } catch (err) { panel.innerHTML = ''; return fail(err); }
+    let data;
+    try { data = await api('GET', '/api/admin/site-content'); } catch (err) { panel.innerHTML = ''; return fail(err); }
     const fillStore = (t) => String(t || '').replace('{store}', data.storeName);
     const byGroup = (g) => data.fields.filter((f) => f.group === g.name);
     const help = (t) => (t ? `<p class="st-help">${esc(t)}</p>` : '');
@@ -1718,37 +1858,11 @@
         <button type="button" class="btn-small site-peek" id="sitePeek">Show preview</button>
         <a class="btn-small btn-ghost" href="/index.html" target="_blank" rel="noopener">See my store ↗</a>
       </div>
-      <section class="st-card hc-card" id="layoutCard">
-        <div class="st-head"><span class="st-icon hc-num">★</span><div class="st-title"><h2>Homepage layout</h2><p>Choose what visitors see first: a banner, your products straight away, or all your categories as picture tiles.</p></div></div>
-        <div class="st-body">
-          <div class="lay-group"><h3>Top of the homepage</h3>
-            <div class="lay-opts" role="radiogroup" aria-label="Top of the homepage">
-              ${[['full', 'Big banner', 'Your banner pictures, full height.', '<i class="ban"></i>'],
-                 ['compact', 'Short banner', 'A slimmer banner so products show sooner.', '<i class="ban sm"></i>'],
-                 ['hidden', 'No banner', 'Delete the banner: your products show straight away.', '<i class="row"></i>'],
-                 ['categories', 'No banner, show categories', 'Replace the banner with a tile for every category.', '<i class="row tiles"></i>']
-                ].map(([v, t, d, pic]) => `<button type="button" class="lay-opt" role="radio" data-lay-hero="${v}"><span class="lay-pic"><i class="bar"></i>${pic}<i class="row"><i></i><i></i><i></i></i></span><b>${t}</b><small>${d}</small></button>`).join('')}
-            </div></div>
-          <div class="lay-group"><h3>Categories</h3>
-            <div class="lay-checks">
-              <label class="admin-check"><input type="checkbox" data-lay-flag="tiles"> Show every category as a picture tile (under the banner, or at the top if there is no banner)</label>
-              <label class="admin-check"><input type="checkbox" data-lay-flag="show_categories"> Show category buttons above the products (All, Skincare, …)</label>
-            </div></div>
-          <div class="lay-group"><h3>Sections</h3>
-            <div class="lay-checks">
-              <label class="admin-check"><input type="checkbox" data-lay-flag="show_shop_heading"> Show the “Our products” heading</label>
-              <label class="admin-check"><input type="checkbox" data-lay-flag="show_story"> Show the “About us” section</label>
-              <label class="admin-check"><input type="checkbox" data-lay-flag="show_contact"> Show the contact section</label>
-            </div></div>
-          <p class="admin-muted">Colours, fonts and more layout options are under <button type="button" class="btn-link" data-go="themes">Themes</button>.</p>
-        </div>
-        <div class="st-foot"><button type="button" class="btn-small" id="layoutSave">Save layout</button><span class="st-msg" id="layoutMsg" role="status" aria-live="polite"></span></div>
-      </section>
       ${data.groups.map((g, i) => {
         const fields = byGroup(g);
         const hasText = fields.some((f) => f.type !== 'image');
         return `<section class="st-card hc-card" data-card="${esc(g.name)}">
-          <div class="st-head"><span class="st-icon hc-num">${i + 2}</span><div class="st-title"><h2>${esc(g.name)}</h2><p>${esc(g.text)}</p></div></div>
+          <div class="st-head"><span class="st-icon hc-num">${i + 1}</span><div class="st-title"><h2>${esc(g.name)}</h2><p>${esc(g.text)}</p></div></div>
           <div class="st-body">${fields.map(field).join('')}</div>
           ${hasText ? `<div class="st-foot"><button type="button" class="btn-small" data-save-card>Save ${esc(g.name.toLowerCase())}</button><span class="st-msg" role="status" aria-live="polite"></span></div>` : ''}
         </section>`;
@@ -1793,46 +1907,6 @@
     });
     let pushTimer;
     panel.addEventListener('input', (e) => { if (e.target.matches('[data-site-text]')) { clearTimeout(pushTimer); pushTimer = setTimeout(pushContent, 250); } });
-
-    // ---- homepage layout card ----
-    const lay = { ...(layout.theme.settings || {}) };
-    const heroNow = () => lay.hero || (layout.theme.defaults && layout.theme.defaults.hero) || 'full';
-    const flag = (k) => (k === 'tiles' ? (lay.tiles === 'yes' || heroNow() === 'categories') : lay[k] !== false);
-    const paintLayout = () => {
-      panel.querySelectorAll('[data-lay-hero]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.layHero === heroNow())));
-      panel.querySelectorAll('[data-lay-flag]').forEach((c) => { c.checked = flag(c.dataset.layFlag); });
-    };
-    const pushLayout = () => {
-      if (frame && frame.contentWindow) frame.contentWindow.postMessage({ type: 'ys-theme', theme: { ...layout.theme, settings: { ...lay } } }, location.origin);
-    };
-    paintLayout();
-    panel.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => { tab = b.dataset.go; renderTab({ top: true }); }));
-    panel.querySelectorAll('[data-lay-hero]').forEach((b) => b.addEventListener('click', () => {
-      lay.hero = b.dataset.layHero;
-      if (lay.hero === 'categories') delete lay.tiles; // the tiles are part of that choice
-      paintLayout(); pushLayout();
-    }));
-    panel.querySelectorAll('[data-lay-flag]').forEach((c) => c.addEventListener('change', () => {
-      const k = c.dataset.layFlag;
-      if (k === 'tiles') { lay.tiles = c.checked ? 'yes' : 'no'; if (!c.checked && lay.hero === 'categories') lay.hero = 'hidden'; }
-      else if (c.checked) delete lay[k]; else lay[k] = false;
-      paintLayout(); pushLayout();
-    }));
-    frame.addEventListener('load', () => { setTimeout(pushLayout, 400); setTimeout(pushLayout, 1300); });
-    $('#layoutSave').addEventListener('click', async () => {
-      const b = $('#layoutSave'), msg = $('#layoutMsg');
-      b.disabled = true; msg.className = 'st-msg'; msg.textContent = 'Saving…';
-      const settings = {};
-      ['hero', 'tiles', 'show_categories', 'show_shop_heading', 'show_story', 'show_contact'].forEach((k) => { settings[k] = k in lay ? lay[k] : null; });
-      try {
-        const out = await api('PUT', '/api/admin/layout', { settings });
-        layout = out; Object.keys(lay).forEach((k) => delete lay[k]); Object.assign(lay, out.theme.settings || {});
-        paintLayout();
-        msg.className = 'st-msg ok'; msg.textContent = '✓ Saved. Your homepage now looks like this.';
-        toast('Layout saved.');
-      } catch (err) { msg.className = 'st-msg bad'; msg.textContent = err.message; }
-      b.disabled = false;
-    });
 
     // live "42 / 80" counters
     const count = (el) => { const c = panel.querySelector(`[data-count-for="${el.id}"]`); if (c) c.textContent = `${el.value.length} / ${c.dataset.max}`; };

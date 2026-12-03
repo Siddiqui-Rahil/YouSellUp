@@ -14,6 +14,7 @@ window.ffAdminGuide = [
         <li><strong>Prices</strong> – change prices, one by one or many at once.</li>
         <li><strong>Categories</strong> – the filter buttons above the products in the shop.</li>
         <li><strong>Arrange products</strong> – drag products to choose the order they appear in the shop.</li>
+        <li><strong>Store Design</strong> – the banner, how categories look and where they go, and where “About us” sits.</li>
         <li><strong>Themes</strong> – choose how your store looks.</li>
         <li><strong>Homepage content</strong> – the homepage words and pictures, your logo and your colour.</li>
         <li><strong>Store settings</strong> – your store name and address, payments, delivery check and emails.</li>

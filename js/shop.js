@@ -37,48 +37,55 @@
   let active = new URLSearchParams(location.search).get('category') || '';
   if (!categories.some((c) => c.slug === active)) active = ''; // unknown or hidden category → show everything
 
+  // The category block, in the format the store chose (data-catfmt on <html>): buttons, picture tiles,
+  // round pictures or a dropdown. It sits wherever the store placed it (js/store.js moves the block).
+  const fmtNow = () => document.documentElement.getAttribute('data-catfmt') || 'chips';
+  const href = (slug) => (slug ? '/?category=' + encodeURIComponent(slug) : '/') + '#collection';
+  const pic = (c) => { const p = products.find((x) => x.image && x.categories.some((k) => k.slug === c.slug)); return p ? `<img src="${ffEscapeHtml(encodeURI(p.image))}" alt="" loading="lazy" decoding="async">` : ''; };
   function drawBar() {
     if (!bar) return;
+    const fmt = fmtNow();
+    bar.className = 'category-bar cat-fmt-' + fmt;
     if (categories.length < 1) { bar.innerHTML = ''; return; }
-    const chip = (slug, label, count) => `
-      <a class="category-chip${slug === active ? ' active' : ''}" href="${slug ? '/?category=' + encodeURIComponent(slug) : '/'}#collection" data-category="${ffEscapeHtml(slug)}"${slug === active ? ' aria-current="true"' : ''}>
+    const on = (slug) => (slug === active ? ' active' : '');
+    const cur = (slug) => (slug === active ? ' aria-current="true"' : '');
+    if (fmt === 'tiles') {
+      bar.innerHTML = categories.map((c) => `<a class="cat-tile${on(c.slug)}" href="${href(c.slug)}" data-category="${ffEscapeHtml(c.slug)}"${cur(c.slug)}>${pic(c)}
+        <span class="cat-tile-name">${ffEscapeHtml(c.name)}<small>${c.count} ${c.count === 1 ? 'item' : 'items'}</small></span></a>`).join('');
+    } else if (fmt === 'circles') {
+      const one = (slug, name, img) => `<a class="cat-circle${on(slug)}" href="${href(slug)}" data-category="${ffEscapeHtml(slug)}"${cur(slug)}><span class="cat-circle-img">${img}</span><span class="cat-circle-name">${ffEscapeHtml(name)}</span></a>`;
+      bar.innerHTML = one('', 'All', products[0] && products[0].image ? `<img src="${ffEscapeHtml(encodeURI(products[0].image))}" alt="" loading="lazy">` : '') + categories.map((c) => one(c.slug, c.name, pic(c))).join('');
+    } else if (fmt === 'dropdown') {
+      bar.innerHTML = `<label class="cat-select"><span>Shop by category</span><select aria-label="Category">
+        <option value=""${active ? '' : ' selected'}>All products (${products.length})</option>
+        ${categories.map((c) => `<option value="${ffEscapeHtml(c.slug)}"${c.slug === active ? ' selected' : ''}>${ffEscapeHtml(c.name)} (${c.count})</option>`).join('')}</select></label>`;
+    } else {
+      const chip = (slug, label, count) => `
+      <a class="category-chip${on(slug)}" href="${href(slug)}" data-category="${ffEscapeHtml(slug)}"${cur(slug)}>
         ${ffEscapeHtml(label)} <span class="category-count">${count}</span>
       </a>`;
-    bar.innerHTML = chip('', 'All', products.length) + categories.map((c) => chip(c.slug, c.name, c.count)).join('');
+      bar.innerHTML = chip('', 'All', products.length) + categories.map((c) => chip(c.slug, c.name, c.count)).join('');
+    }
   }
+  // the store changed how categories look or where they go (admin preview) → draw them again
+  document.addEventListener('ys-layout', () => { drawBar(); });
 
-  // Big tiles shown at the top instead of the banner (when the store picks "Category tiles"). Each uses a photo
-  // of the first product in that category.
-  const tiles = document.getElementById('catTiles');
-  function drawTiles() {
-    if (!tiles) return;
-    tiles.innerHTML = categories.map((c) => {
-      const p = products.find((x) => x.image && x.categories.some((k) => k.slug === c.slug));
-      return `<a class="cat-tile" href="/?category=${encodeURIComponent(c.slug)}#collection" data-category="${ffEscapeHtml(c.slug)}">
-        ${p ? `<img src="${ffEscapeHtml(encodeURI(p.image))}" alt="" loading="lazy">` : ''}
-        <span class="cat-tile-name">${ffEscapeHtml(c.name)}<small>${c.count} ${c.count === 1 ? 'item' : 'items'}</small></span></a>`;
-    }).join('');
-    tiles.addEventListener('click', (e) => {
-      const link = e.target.closest('.cat-tile');
-      if (!link) return;
-      e.preventDefault();
-      active = link.dataset.category;
-      history.replaceState(null, '', '/?category=' + encodeURIComponent(active) + '#collection');
-      drawBar(); drawGrid();
-      document.getElementById('collection').scrollIntoView({ behavior: 'smooth' });
-    });
+  function choose(slug, scroll) {
+    active = slug;
+    history.replaceState(null, '', (active ? '/?category=' + encodeURIComponent(active) : '/') + '#collection');
+    drawBar();
+    drawGrid();
+    if (scroll) document.getElementById('collection').scrollIntoView({ behavior: 'smooth' });
   }
-
   if (bar) {
     bar.addEventListener('click', (e) => {
-      const link = e.target.closest('.category-chip');
+      const link = e.target.closest('[data-category]');
       if (!link) return;
       e.preventDefault();
-      active = link.dataset.category;
-      history.replaceState(null, '', (active ? '/?category=' + encodeURIComponent(active) : '/') + '#collection');
-      drawBar();
-      drawGrid();
+      // a picture tile pressed twice goes back to everything; blocks outside the shop scroll down to the products
+      choose(link.classList.contains('cat-tile') && link.dataset.category === active ? '' : link.dataset.category, !bar.closest('#collection'));
     });
+    bar.addEventListener('change', (e) => { if (e.target.matches('select')) choose(e.target.value, !bar.closest('#collection')); });
   }
 
   function drawGrid() {
@@ -133,7 +140,6 @@
   }
 
   drawBar();
-  drawTiles();
   drawGrid();
 
   // behind a cached first paint: fetch the fresh catalog and redraw if it is different
@@ -143,7 +149,7 @@
       if (text !== first) {
         ({ products, categories } = JSON.parse(text));
         if (!categories.some((c) => c.slug === active)) active = '';
-        drawBar(); drawTiles(); drawGrid();
+        drawBar(); drawGrid();
       }
     } catch (e) { /* keep what is on screen */ }
   }

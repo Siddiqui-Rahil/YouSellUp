@@ -274,7 +274,11 @@ const server = http.createServer(app).listen(0, async () => {
       ok(r.status === 200 && r.json.theme.settings.hero === 'hidden' && r.json.theme.settings.tiles === 'yes' && r.json.theme.settings.show_categories === false, 'the homepage layout is saved straight to the live theme');
       r = await A.call('GET', '/api/store'); ok(r.json.theme.settings.hero === 'hidden' && r.json.theme.settings.tiles === 'yes', 'and visitors get it');
       r = await B.call('GET', '/api/store'); ok(r.json.theme.settings.hero === undefined, "another store's layout is untouched");
-      r = await A.call('PUT', '/api/admin/layout', { settings: { hero: null, tiles: null, show_categories: null } });
+      r = await A.call('PUT', '/api/admin/layout', { settings: { cat_format: 'circles', cat_place: 'bottom', story_pos: 'end', hero: 'hidden' } });
+      ok(r.status === 200 && r.json.theme.settings.cat_format === 'circles' && r.json.theme.settings.cat_place === 'bottom' && r.json.theme.settings.story_pos === 'end', 'category format, category placement and About-us placement are saved');
+      r = await A.call('PUT', '/api/admin/layout', { settings: { cat_format: 'carousel' } }); ok(r.status === 400, 'an unknown category format is refused');
+      r = await A.call('PUT', '/api/admin/layout', { settings: { story_pos: 'sideways' } }); ok(r.status === 400, 'an unknown About-us placement is refused');
+      r = await A.call('PUT', '/api/admin/layout', { settings: { hero: null, tiles: null, show_categories: null, cat_format: null, cat_place: null, story_pos: null } });
       ok(r.status === 200 && Object.keys(r.json.theme.settings).length === 0, 'null puts a layout setting back to the theme default');
     }
     r = await pubA.call('GET', '/api/admin/themes'); ok(r.status === 401, 'the theme admin needs a login');

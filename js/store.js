@@ -143,6 +143,22 @@
     }
   }
 
+  // Moves the categories and "About us" to where the store wants them (safe to repeat; only index.html has these).
+  function arrangeHome(place, storyPos) {
+    const $ = (id) => document.getElementById(id);
+    const hero = document.querySelector('.hero'), story = $('story'), shop = $('collection'), contact = $('contact'), bar = $('categoryBar'), grid = $('plpGrid');
+    if (story && shop && contact) {
+      if (storyPos === 'below') { if (shop.nextElementSibling !== story) shop.after(story); }
+      else if (storyPos === 'end') { if (contact.nextElementSibling !== story) contact.after(story); }
+      else if (story.nextElementSibling !== shop) shop.before(story);
+    }
+    if (bar && grid && hero) {
+      if (place === 'top') { if (hero.nextElementSibling !== bar) hero.after(bar); }
+      else if (place === 'bottom') { if (grid.nextElementSibling !== bar) grid.after(bar); }
+      else if (grid.previousElementSibling !== bar) grid.before(bar);
+    }
+  }
+
   function setAttr(name, value) {
     const h = document.documentElement;
     if (value === undefined || value === null || value === '') h.removeAttribute(name); else h.setAttribute(name, value);
@@ -157,11 +173,21 @@
     h.setAttribute('data-mode', theme.mode === 'light' ? 'light' : 'dark');
     setAttr('data-card', s.card || d.card);
     setAttr('data-grid', s.grid || d.grid);
-    setAttr('data-hero', s.hero || d.hero);
+    // homepage layout: the banner, how categories look and where they go, where "About us" goes
+    // (older stores used hero "categories", tiles and order; those still work)
+    let heroMode = s.hero || d.hero, fmt = s.cat_format, place = s.cat_place;
+    if (!fmt && (s.tiles === 'yes' || heroMode === 'categories')) { fmt = 'tiles'; place = place || 'top'; }
+    if (heroMode === 'categories') heroMode = 'hidden';
+    fmt = fmt || 'chips'; place = place || 'shop';
+    const storyPos = s.story_pos || (s.order === 'shop_first' ? 'below' : 'above');
+    setAttr('data-hero', heroMode);
+    setAttr('data-catfmt', fmt);
+    setAttr('data-catplace', place);
+    arrangeHome(place, storyPos);
+    document.dispatchEvent(new CustomEvent('ys-layout'));
     setAttr('data-story', s.show_story === false ? 'off' : '');
     setAttr('data-contact', s.show_contact === false ? 'off' : '');
     setAttr('data-dim', s.hero_dim);
-    setAttr('data-tiles', s.tiles === 'yes' ? 'on' : '');
     setAttr('data-slides', s.slideshow === false ? 'off' : '');
     setAttr('data-herotext', s.hero_text === false ? 'off' : '');
     setAttr('data-shophead', s.show_shop_heading === false ? 'off' : '');
@@ -176,12 +202,6 @@
         hero.dataset.linkReady = '1';
         hero.addEventListener('click', (e) => { if (hero.dataset.link && !e.target.closest('a,button,.dot')) location.href = hero.dataset.link; });
       }
-    }
-    // section order: move the shop above "About us" (or put it back)
-    const story = document.getElementById('story'), shop = document.getElementById('collection');
-    if (story && shop && story.parentNode === shop.parentNode) {
-      if (s.order === 'shop_first') { if (shop.nextElementSibling !== story) story.parentNode.insertBefore(shop, story); }
-      else if (story.nextElementSibling !== shop && shop.nextElementSibling === story) story.parentNode.insertBefore(story, shop);
     }
     const radius = s.radius || d.radius;
     if (radius !== undefined && /^\d{1,2}$/.test(String(radius))) h.style.setProperty('--radius', radius + 'px'); else h.style.removeProperty('--radius');
