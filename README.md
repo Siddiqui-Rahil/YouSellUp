@@ -116,6 +116,10 @@ Set these in Vercel (Project Settings → Environment Variables) and, for local 
 Razorpay keys are **not** environment variables any more; every store enters its own in admin → Settings.
 
 ## Database setup
+**Use Supabase's _transaction_ pooler (port `6543`), not the session pooler (`5432`) or the direct host.**
+- The direct host (`db.<ref>.supabase.co`) is IPv6-only unless you pay for the IPv4 add-on, so it fails from Vercel and from most home networks. Both poolers work over IPv4 at no extra cost (`aws-<n>-<region>.pooler.supabase.com`, user `postgres.<ref>`).
+- The session pooler gives each serverless instance its own slot and caps them (15 on the free tier). Under load it answers `EMAXCONNSESSION` and the site starts failing; the transaction pooler shares connections between instances. The app only uses single statements and short transactions, so it is built for it (it was load-tested live with 60 simultaneous requests).
+- The app also tolerates the database being briefly unavailable: a dropped connection is logged and reconnected, and the home-page lookup keeps its last answer instead of switching the site to the platform.
 ```
 set -a; . ./.env.local; set +a
 npm install
