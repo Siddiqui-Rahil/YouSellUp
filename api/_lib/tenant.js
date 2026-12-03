@@ -90,11 +90,18 @@ async function cookieStore(req) {
 async function primaryStore() {
   const hit = companyCache.get('primary');
   if (hit && Date.now() - hit.at < TTL_MS) return hit.company;
-  let company = null;
-  try { company = (await query(`SELECT ${COLUMNS} FROM companies WHERE is_primary AND status = 'active' LIMIT 1`)).rows[0] || null; }
-  catch (e) { /* init-db adds the column; until it has run there simply is no home-page store */ }
-  companyCache.set('primary', { at: Date.now(), company });
-  return company;
+  try {
+    const company = (await query(`SELECT ${COLUMNS} FROM companies WHERE is_primary AND status = 'active' LIMIT 1`)).rows[0] || null;
+    companyCache.set('primary', { at: Date.now(), company });
+    return company;
+  } catch (e) {
+    // The column is added by init-db; until it has run there simply is no home-page store.
+    if (e.code === '42703') { companyCache.set('primary', { at: Date.now(), company: null }); return null; }
+    // Any other failure (the database is busy, a connection limit, a timeout) must NEVER be read as "no home-page store":
+    // that would flip the whole site to the platform page. Keep serving the last answer we had and look again in a few seconds.
+    if (hit) { companyCache.set('primary', { at: Date.now() - TTL_MS + 3000, company: hit.company }); return hit.company; }
+    throw e; // first look-up on a cold instance: say so (the caller answers with an error) rather than guess
+  }
 }
 
 // → { platform: true } | { company } | { company: null } (unknown store)

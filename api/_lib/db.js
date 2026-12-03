@@ -41,8 +41,17 @@ function getPool() {
       ...config,
       // Verify the server's certificate against Supabase's CA (not just encrypt).
       ssl: local ? false : { ca: SUPABASE_CA, rejectUnauthorized: true },
-      max: 1 // one connection per serverless instance; the pooler fans out
+      max: 1, // one connection per serverless instance; the pooler fans out
+      // Give a connection back soon after a burst and fail fast when none is available, so idle serverless
+      // instances don't sit on the pooler's limited slots, and a refused connection is an error, not a long wait.
+      idleTimeoutMillis: 5000,
+      connectionTimeoutMillis: 8000
     });
+    // A pooled connection that is idle can be dropped by the database or the pooler at any time (a restart, a
+    // limit, a network blip). pg reports that as an 'error' event on the pool, and with no listener Node treats it
+    // as unhandled and CRASHES the process. Log it instead: the pool discards that connection and opens a new one
+    // for the next query.
+    pool.on('error', (err) => console.error('Database connection dropped (the pool will reconnect):', err.message));
   }
   return pool;
 }
