@@ -1090,3 +1090,17 @@ html[data-theme="terra"] .circle-photo{border-color:#fbf7f1;}
   .theme-editor{grid-template-columns:1fr;}
   .theme-controls{position:static; max-height:none;}
 }
+
+/* ---------- Admin: typed confirmation dialog ---------- */
+.admin-modal-overlay{position:fixed; inset:0; z-index:500; display:flex; align-items:center; justify-content:center; padding:20px; background:rgba(0,0,0,.7); -webkit-backdrop-filter:blur(6px); backdrop-filter:blur(6px);}
+.admin-modal{width:100%; max-width:460px; background:#14111f; color:#ece8f7; border:1px solid rgba(255,255,255,.14); border-radius:14px; padding:26px; box-shadow:0 30px 80px rgba(0,0,0,.6);}
+.admin-modal h2{font-size:1.25rem; margin-bottom:10px; color:#fff;}
+.admin-modal .admin-muted{color:#a59dbd;}
+.admin-modal .site-label{display:block; color:#a59dbd;}
+.admin-modal input[type=text]{width:100%; padding:11px 12px; margin-top:6px; border:1px solid rgba(255,255,255,.18); background:#0a0911; color:#fff; font-size:.95rem; border-radius:6px;}
+.admin-modal input[type=text]:focus{outline:2px solid #ff8fb1; outline-offset:1px;}
+.admin-modal-actions{display:flex; justify-content:flex-end; gap:10px; margin-top:20px;}
+.admin-modal .btn-danger:not(:disabled){background:#d6336c; border-color:#d6336c; color:#fff;}
+.admin-modal .btn-danger:disabled{opacity:.4; cursor:not-allowed;}
+.theme-danger-link{color:#ff8fb1 !important;}
+.theme-status .btn-danger{padding:6px 14px; font-size:.72rem;}

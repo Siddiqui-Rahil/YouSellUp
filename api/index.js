@@ -2018,6 +2018,18 @@ app.post('/api/admin/themes/restore', requireAdmin, requireCsrf, ah(async (req, 
   res.json(await themeState());
 }));
 
+// Put the store back to how it originally looked: the default theme, no customizations, no draft and no
+// history. This is permanent, so the request must carry the word "delete" typed by the owner (the admin
+// asks for it; the server insists on it too, so a stray or forged request cannot do it by accident).
+// Only the three theme rows of THIS store are removed: products, orders, logo, accent colour and homepage
+// text are not touched.
+app.post('/api/admin/themes/reset', requireAdmin, requireCsrf, ah(async (req, res) => {
+  const typed = req.body && typeof req.body.confirm === 'string' ? req.body.confirm.trim().toLowerCase() : '';
+  if (typed !== 'delete') return bad(res, 'To reset your theme, type the word delete to confirm.');
+  await query("DELETE FROM settings WHERE company_id = $1 AND key IN ('theme_published', 'theme_draft', 'theme_previous')", [companyId()]);
+  res.json(await themeState());
+}));
+
 // ---- "Get your store live" checklist (admin → Get started) ----
 app.get('/api/admin/setup', requireAdmin, ah(async (req, res) => {
   const cid = companyId();

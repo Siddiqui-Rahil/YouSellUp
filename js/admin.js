@@ -898,6 +898,55 @@
   const themeMeta = (id) => ts.themes.find((t) => t.id === id);
   const sameTheme = (a, b) => !!a && !!b && a.id === b.id && JSON.stringify(a.settings || {}) === JSON.stringify(b.settings || {});
 
+  // A confirmation that only a typed word can pass: the red button stays disabled until the box says exactly
+  // `word`. Resolves true if confirmed, false if cancelled (button, Escape, or a click outside).
+  function typedConfirm({ title, text, word, button }) {
+    return new Promise((resolve) => {
+      const overlay = document.createElement('div');
+      overlay.className = 'admin-modal-overlay';
+      overlay.innerHTML = `
+        <div class="admin-modal" role="dialog" aria-modal="true" aria-labelledby="tcTitle">
+          <h2 id="tcTitle">${esc(title)}</h2>
+          <p class="admin-muted" style="font-size:.88rem;line-height:1.6;">${esc(text)}</p>
+          <label class="site-label" for="tcInput" style="margin-top:14px;">Type <strong>${esc(word)}</strong> to confirm</label>
+          <input type="text" id="tcInput" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${esc(word)}">
+          <div class="admin-modal-actions">
+            <button type="button" class="btn-small btn-ghost" id="tcCancel">Cancel</button>
+            <button type="button" class="btn-small btn-danger" id="tcGo" disabled>${esc(button)}</button>
+          </div>
+        </div>`;
+      document.body.appendChild(overlay);
+      const input = overlay.querySelector('#tcInput'), go = overlay.querySelector('#tcGo');
+      const close = (result) => { document.removeEventListener('keydown', onKey); overlay.remove(); resolve(result); };
+      const onKey = (e) => { if (e.key === 'Escape') close(false); };
+      document.addEventListener('keydown', onKey);
+      input.addEventListener('input', () => { go.disabled = input.value.trim().toLowerCase() !== word; });
+      input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !go.disabled) close(true); });
+      go.addEventListener('click', () => { if (!go.disabled) close(true); });
+      overlay.querySelector('#tcCancel').addEventListener('click', () => close(false));
+      overlay.addEventListener('mousedown', (e) => { if (e.target === overlay) close(false); });
+      input.focus();
+    });
+  }
+
+  // True if there is anything for "reset" to undo.
+  const themeIsCustomized = () => ts.published.id !== 'aurora' || Object.keys(ts.published.settings || {}).length > 0 || !!ts.draft || !!ts.previous;
+
+  async function resetTheme() {
+    const ok = await typedConfirm({
+      title: 'Reset your store to its original look?',
+      text: 'This puts your store back to the original theme (Aurora) with no customizations. It permanently removes your current theme and its settings, your saved draft and your previous-theme history, and the change is live straight away. Your products, orders, logo, accent colour and homepage text are not touched.',
+      word: 'delete', button: 'Reset to original look'
+    });
+    if (!ok) return;
+    try {
+      ts = await api('POST', '/api/admin/themes/reset', { confirm: 'delete' });
+      edit = null; editDirty = false;
+      toast('Your store is back to its original look.');
+      themeGallery();
+    } catch (err) { fail(err); }
+  }
+
   async function renderThemes() {
     const panel = $('#adminPanel');
     panel.innerHTML = '<p class="cart-empty">Loading…</p>';
@@ -927,6 +976,7 @@
           <span class="theme-pill live">Live: ${esc(live.name)}</span>
           ${draft ? `<span class="theme-pill draft">Draft: ${esc(draft.name)} (not published)</span>` : ''}
           ${ts.previous ? '<button type="button" class="btn-link" id="thRestore">Restore the previous theme</button>' : ''}
+          <button type="button" class="btn-small btn-danger" id="thReset" style="margin-left:auto;" ${themeIsCustomized() ? '' : 'disabled title="Your store already has its original look"'}>Reset to original look</button>
         </p>
         <div class="theme-filters">
           <input type="search" id="thSearch" class="admin-search" placeholder="Search themes (try “dark”, “minimal”, “serif”)" value="${esc(themeFilter.q)}" aria-label="Search themes">
@@ -943,6 +993,7 @@
     panel.querySelectorAll('[data-layout]').forEach((b) => b.addEventListener('click', () => { themeFilter.layout = themeFilter.layout === b.dataset.layout ? '' : b.dataset.layout; themeFilter.mode = ''; themeGallery(); }));
     const r = $('#thRestore');
     if (r) r.addEventListener('click', restoreTheme);
+    $('#thReset').addEventListener('click', resetTheme);
   }
 
   function drawThemeGrid() {
@@ -1045,6 +1096,7 @@
           <p class="theme-links">
             ${ts.draft ? '<button type="button" class="btn-link" id="thDiscard">Discard draft</button>' : ''}
             ${ts.previous ? '<button type="button" class="btn-link" id="thRestore">Restore the previous theme</button>' : ''}
+            ${themeIsCustomized() ? '<button type="button" class="btn-link theme-danger-link" id="thReset">Reset to original look\u2026</button>' : ''}
           </p>
         </div>
         <div class="theme-preview">
@@ -1109,6 +1161,7 @@
     $('#thPublish').addEventListener('click', publishTheme);
     const d = $('#thDiscard'); if (d) d.addEventListener('click', discardThemeDraft);
     const r = $('#thRestore'); if (r) r.addEventListener('click', restoreTheme);
+    const rs = $('#thReset'); if (rs) rs.addEventListener('click', resetTheme);
   }
 
   async function saveThemeDraft() {

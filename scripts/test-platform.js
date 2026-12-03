@@ -224,6 +224,26 @@ const server = http.createServer(app).listen(0, async () => {
     r = await pubA.call('GET', '/api/store'); ok(r.status === 200 && r.json.theme.id === 'aurora', 'a stored theme with an invalid setting also falls back');
     await A.call('POST', '/api/admin/themes/publish', { id: 'aurora', settings: {} });
     r = await pubA.call('GET', '/api/store'); ok(r.json.theme.id === 'aurora', "A is back on the default so later checks aren't affected");
+    // ---- reset to the original look: needs the typed word, touches only this store's theme ----
+    await A.call('POST', '/api/admin/themes/publish', { id: 'terra', settings: { radius: '12', accent: '#c2653a' } });
+    await A.call('POST', '/api/admin/themes/publish', { id: 'neon', settings: {} });
+    await A.call('PUT', '/api/admin/themes/draft', { id: 'mono', settings: { grid: '4' } });
+    await B.call('POST', '/api/admin/themes/publish', { id: 'boutique', settings: {} });
+    r = await A.call('GET', '/api/admin/themes'); ok(r.json.published.id === 'neon' && r.json.previous.id === 'terra' && r.json.draft.id === 'mono', 'setup for the reset test: a live theme, a previous one and a draft');
+    for (const [label, body] of [['no confirmation', {}], ['an empty confirmation', { confirm: '' }], ['the wrong word', { confirm: 'reset' }], ['a near miss', { confirm: 'delet' }], ['a non-string', { confirm: true }], ['a different case of the wrong word', { confirm: 'REMOVE' }]]) {
+      r = await A.call('POST', '/api/admin/themes/reset', body); ok(r.status === 400, `reset refused with ${label}`);
+    }
+    r = await A.call('GET', '/api/admin/themes'); ok(r.json.published.id === 'neon' && r.json.previous && r.json.draft, 'nothing changed after the refused attempts');
+    r = await wrongCsrf.call('POST', '/api/admin/themes/reset', { confirm: 'delete' }); ok(r.status === 403, 'reset needs a CSRF token even with the right word');
+    r = await pubA.call('POST', '/api/admin/themes/reset', { confirm: 'delete' }); ok(r.status === 401, 'reset needs a login');
+    r = await C1.call('POST', '/api/admin/themes/reset', { confirm: 'delete' }); ok(r.status === 403, 'a customer cannot reset the theme');
+    r = await A.call('POST', '/api/admin/themes/reset', { confirm: '  Delete ' }); ok(r.status === 200 && r.json.published.id === 'aurora' && Object.keys(r.json.published.settings).length === 0 && r.json.draft === null && r.json.previous === null, 'typing delete (any case, spaces ignored) puts the store back to the original theme and clears draft and history');
+    r = await pubA.call('GET', '/api/store'); ok(r.json.theme.id === 'aurora' && Object.keys(r.json.theme.settings).length === 0, 'visitors see the original look straight away');
+    r = await B.call('GET', '/api/admin/themes'); ok(r.json.published.id === 'boutique', "resetting A did not touch B's theme");
+    r = await A.call('GET', '/api/admin/products'); ok(r.json.products.length === 1, "resetting the theme left A's products alone");
+    r = await A.call('POST', '/api/admin/themes/reset', { confirm: 'delete' }); ok(r.status === 200 && r.json.published.id === 'aurora', 'resetting a store that is already original is harmless');
+    await B.call('POST', '/api/admin/themes/reset', { confirm: 'delete' });
+
     const othersAfter = await othersThemeRows();
     ok(othersAfter.n === othersBefore.n && othersAfter.last === othersBefore.last, "other stores' theme rows were not touched");
 
