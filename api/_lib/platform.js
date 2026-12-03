@@ -47,13 +47,14 @@ function registerPlatform(app, { ah, authLimiter, lightLimiter, requireCsrf, ens
 
   async function storesOf(req, ownerId) {
     const { rows } = await query(
-      `SELECT c.id, c.slug, c.name, c.status, c.created_at, o.step, o.completed_at AS setup_done
+      `SELECT c.id, c.slug, c.name, c.status, c.created_at, c.is_primary, o.step, o.completed_at AS setup_done
          FROM companies c LEFT JOIN onboarding_state o ON o.company_id = c.id
         WHERE c.owner_id = $1 ORDER BY c.id`, [ownerId]);
     return rows.map((c) => ({
       id: c.id, slug: c.slug, name: c.name, status: c.status, url: storeUrl(req, c.slug), adminUrl: storeUrl(req, c.slug) + '/admin',
       // a store created before the wizard existed has no onboarding row: nothing left to set up
-      setupInProgress: c.step != null && !c.setup_done, setupStep: c.step || null
+      setupInProgress: c.step != null && !c.setup_done, setupStep: c.step || null,
+      isHome: !!c.is_primary, homeUrl: homeUrl(req)
     }));
   }
 
@@ -62,7 +63,22 @@ function registerPlatform(app, { ah, authLimiter, lightLimiter, requireCsrf, ens
   async function ownedStore(req, rawId) {
     const id = parseInt(rawId, 10);
     if (Number.isNaN(id) || !req.session.ownerId) return null;
-    return (await query('SELECT id, slug, name, status, owner_id, published_at FROM companies WHERE id = $1 AND owner_id = $2', [id, req.session.ownerId])).rows[0] || null;
+    return (await query('SELECT id, slug, name, status, owner_id, published_at, is_primary FROM companies WHERE id = $1 AND owner_id = $2', [id, req.session.ownerId])).rows[0] || null;
+  }
+
+  // The address visitors use for the site itself, as the owner reached the platform.
+  const homeUrl = (req) => `${req.protocol}://${req.get('host')}/`;
+
+  // Finishing setup makes the store the home page of the site, if nobody has it yet (never takes it from another store).
+  async function claimHomePage(companyId) {
+    try {
+      const r = await query("UPDATE companies SET is_primary = true WHERE id = $1 AND status = 'active' AND NOT EXISTS (SELECT 1 FROM companies WHERE is_primary AND id <> $1) RETURNING id", [companyId]);
+      if (r.rows[0]) { forgetCompany(); return true; }
+      return false;
+    } catch (err) {
+      if (err.code === '23505') return false; // someone else got there first
+      throw err;
+    }
   }
 
   async function startOwnerSession(req, ownerId) {
@@ -180,7 +196,8 @@ function registerPlatform(app, { ah, authLimiter, lightLimiter, requireCsrf, ens
     try { const c = t && themes.cleanTheme(JSON.parse(t.value)).value; if (c) theme = c.id; } catch (e) { /* fall back to the default */ }
     res.json({
       store: { id: s.id, slug: s.slug, name: s.name, url, adminUrl: url + '/admin' },
-      step: o ? o.step : 5, template: o ? o.template : null, theme, data: o ? o.data : {}, completed: o ? !!o.completed_at : true
+      step: o ? o.step : 5, template: o ? o.template : null, theme, data: o ? o.data : {}, completed: o ? !!o.completed_at : true,
+      isHome: !!s.is_primary, homeUrl: homeUrl(req)
     });
   }));
 
@@ -228,7 +245,8 @@ function registerPlatform(app, { ah, authLimiter, lightLimiter, requireCsrf, ens
     if (!sets.length) return res.status(400).json({ error: 'Nothing to save.' });
     const { rows } = await query(`UPDATE onboarding_state SET ${sets.join(', ')}, updated_at = now() WHERE company_id = $1 RETURNING step, template, data, completed_at`, vals);
     if (!rows[0]) return res.status(404).json({ error: 'This store has no setup in progress.' });
-    res.json({ step: rows[0].step, template: rows[0].template, data: rows[0].data, completed: !!rows[0].completed_at });
+    const homePage = b.complete === true ? await claimHomePage(s.id) : !!s.is_primary;
+    res.json({ step: rows[0].step, template: rows[0].template, data: rows[0].data, completed: !!rows[0].completed_at, homePage, homeUrl: homeUrl(req) });
   }));
 
   // Step 1 can be revisited: rename the store, or change its address while setup is still in progress

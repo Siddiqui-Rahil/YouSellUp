@@ -6,6 +6,13 @@ uses the same theme and the **same database**; rows are told apart by a
 
 > **Prepaid only:** there is no cash on delivery. Checkout is Razorpay-only; when a store has connected Delhivery, PIN codes that only support COD are treated as undeliverable.
 
+## The home page of the site
+**One store at a time is what visitors see at the site's root address** (e.g. `https://yousellupnow.vercel.app/`). The first store to finish the setup wizard gets it automatically and the wizard's last screen says so. Everyone else's store lives at its own address (`/s/<store>` or `<store>.<domain>`).
+- It is never taken from another store: a second store finishing setup does not replace the first. The owner can release it, or claim it when it is free, in **Admin → Settings → Home page**; an operator can hand it to any store with `node scripts/set-home-page.js <store-slug | none>`.
+- `companies.is_primary` marks it; a unique index lets the database hold at most one. Routing: a store chosen with `/s/<store>` in the browser wins; otherwise the primary store; otherwise `DEFAULT_STORE_SLUG`; otherwise the platform.
+- The platform is never hidden: `/platform.html` (your stores, create a store), `/setup.html` and the admin's **My stores** link keep working, and `/api/platform/*` is unaffected. With no home-page store the root address is the platform's landing page, as before.
+- Changes reach every visitor within about 15 seconds (the store lookup is cached that long).
+
 ## Look and feel
 The whole theme is dark, with glass cards and a frosted header. `js/fx.js` (loaded by `js/store.js`) adds the scroll effects: blurred colour glows that drift behind the page, sections that fade in out of a blur, a hero that blurs away as you scroll, and a pointer highlight on cards. They switch off for visitors who prefer reduced motion. A store's accent colour (admin → Site content → Branding) recolours buttons and glows.
 

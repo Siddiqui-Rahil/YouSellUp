@@ -57,7 +57,11 @@ function client(hostName) {
 const server = http.createServer(app).listen(0, async () => {
   const port = server.address().port;
   const mk = (h) => { const c = client(h); return { ...c, call: (m, p, b) => c.call(port, m, p, b) }; };
+  let prevHome = null;
   try {
+    // The home page belongs to ONE store for the whole site. Set any existing one aside so these tests start clean (restored at the end).
+    prevHome = (await query('SELECT id FROM companies WHERE is_primary')).rows[0] || null;
+    await query('UPDATE companies SET is_primary = false'); tenant.forgetCompany();
     section('Platform');
     const pa = mk('ys.test'), pb = mk('www.ys.test');
     let r = await pa.call('GET', '/api/store'); ok(r.json.platform === true, 'platform address reports itself as the platform');
@@ -119,6 +123,8 @@ const server = http.createServer(app).listen(0, async () => {
     r = await mk(`${SA}.ys.test`).call('GET', '/api/store'); ok(r.status === 404, 'the old address stops working');
     r = await pa.call('PUT', `/api/platform/stores/${idA}`, { slug: SA }); ok(r.status === 200, 'address can be changed back');
     r = await pa.call('PUT', `/api/platform/stores/${idA}/onboarding`, { complete: true }); ok(r.json.completed === true && r.json.step === 5, 'finishing the wizard marks it complete');
+    ok(r.json.homePage === true, 'the first store to finish setup becomes the home page of the site');
+    await query('UPDATE companies SET is_primary = false WHERE id = $1', [idA]); tenant.forgetCompany(); // (released again so the other tests see the platform at the root)
     r = await pa.call('PUT', `/api/platform/stores/${idA}`, { slug: SA2 }); ok(r.status === 400, 'the address is locked once setup is complete');
     r = await pa.call('GET', '/api/platform/me'); ok(r.json.stores.find((s) => s.id === idA).setupInProgress === false, 'a finished store is no longer "in progress"');
 
@@ -406,14 +412,63 @@ const server = http.createServer(app).listen(0, async () => {
     ok((await countOf('settings', "AND key LIKE 'cfg%'")) === 0, 'the saved payment connection is removed when asked');
     r = await W.call('GET', '/api/admin/settings'); ok(r.json.fields.razorpay_key_id.set === false, 'the admin shows payments as not connected');
 
+    section('Home page of the site');
+    const SH = 'th' + run, SI = 'ti' + run;
+    const root = () => mk('ys.test'), www = () => mk('www.ys.test');
+    r = await pa.call('POST', '/api/platform/stores', { name: 'Home Shop', slug: SH }); ok(r.status === 200, 'a store is created that will finish setup first');
+    const idH = r.json.store.id;
+    r = await root().call('GET', '/api/store'); ok(r.json.platform === true, 'before any store finishes setup, the root address is the platform');
+    r = await pa.call('PUT', `/api/platform/stores/${idH}/onboarding`, { step: 3 }); ok(r.json.homePage === false, 'saving progress does not claim the home page');
+    r = await root().call('GET', '/api/store'); ok(r.json.platform === true, 'the root is still the platform while setup is unfinished');
+    r = await pa.call('PUT', `/api/platform/stores/${idH}/onboarding`, { complete: true }); ok(r.json.homePage === true && /\/$/.test(r.json.homeUrl), 'finishing setup makes the store the home page of the site');
+    r = await root().call('GET', '/api/store'); ok(r.json.platform === false && r.json.store.slug === SH && r.json.primary === true && r.json.preview === true, "the site's root address now serves that store");
+    r = await www().call('GET', '/api/store'); ok(r.json.store && r.json.store.slug === SH, 'www serves it too');
+    r = await root().call('GET', '/api/catalog'); ok(r.status === 200, 'the store API works at the root address');
+    r = await root().call('GET', '/api/platform/csrf'); ok(r.status === 200 && r.json.csrfToken, 'the platform API is still reachable at the root address');
+    r = await pa.call('GET', '/api/platform/me'); ok(r.json.stores.find((s) => s.id === idH).isHome === true, 'the owner dashboard marks it as the home page');
+    r = await mk(`${SH}.ys.test`).call('GET', '/api/store'); ok(r.json.store.slug === SH && !r.json.primary, 'the store still answers at its own address too');
+    r = await mk(`${SA}.ys.test`).call('GET', '/api/store'); ok(r.json.store.slug === SA, 'other stores are unaffected at their own addresses');
+
+    r = await pb.call('POST', '/api/platform/stores', { name: 'Second Shop', slug: SI }); const idI = r.json.store.id;
+    r = await pb.call('PUT', `/api/platform/stores/${idI}/onboarding`, { complete: true }); ok(r.json.homePage === false, 'a second store finishing setup does NOT take the home page');
+    r = await root().call('GET', '/api/store'); ok(r.json.store.slug === SH, 'the home page is still the first store');
+    const H = mk(`${SH}.ys.test`); await H.call('POST', '/api/login', { email: mailA, password: 'password-A1' });
+    const I = mk(`${SI}.ys.test`); await I.call('POST', '/api/login', { email: mailB, password: 'password-B1' });
+    r = await H.call('GET', '/api/admin/settings'); ok(r.json.homePage.isHome === true && r.json.homePage.taken === false, 'Settings: the home-page store sees that it is the home page');
+    r = await I.call('GET', '/api/admin/settings'); ok(r.json.homePage.isHome === false && r.json.homePage.taken === true, 'Settings: the other store sees that the home page is taken');
+    r = await I.call('POST', '/api/admin/home-page', { use: true }); ok(r.status === 409, 'the other store cannot take the home page');
+    r = await I.call('POST', '/api/admin/home-page', { use: 'yes' }); ok(r.status === 400, 'an invalid request is refused');
+    r = await I.call('POST', '/api/admin/home-page', { use: false }); r = await root().call('GET', '/api/store'); ok(r.json.store.slug === SH, "releasing from a store that is not the home page does not release someone else's");
+    const wrongH = mk(`${SH}.ys.test`); await wrongH.call('POST', '/api/login', { email: mailA, password: 'password-A1' }); wrongH.setCsrf('wrong');
+    r = await wrongH.call('POST', '/api/admin/home-page', { use: false }); ok(r.status === 403, 'changing the home page needs a CSRF token');
+    r = await mk(`${SH}.ys.test`).call('POST', '/api/admin/home-page', { use: false }); ok(r.status === 401, 'changing the home page needs a login');
+    r = await H.call('POST', '/api/admin/home-page', { use: false }); ok(r.status === 200, 'the home-page store can release it');
+    r = await root().call('GET', '/api/store'); ok(r.json.platform === true, 'and the platform is back at the root address');
+    r = await I.call('POST', '/api/admin/home-page', { use: true }); ok(r.status === 200, 'the other store can claim it now that it is free');
+    r = await root().call('GET', '/api/store'); ok(r.json.store.slug === SI, 'the root address now serves the other store');
+    r = await H.call('POST', '/api/admin/home-page', { use: true }); ok(r.status === 409, 'and the first store cannot simply take it back');
+    let secondFailed = false;
+    try { await query('UPDATE companies SET is_primary = true WHERE id = $1', [idH]); } catch (e) { secondFailed = e.code === '23505'; }
+    ok(secondFailed, 'the database itself refuses a second home-page store');
+
+    process.env.STORE_URL_MODE = 'path'; process.env.PLATFORM_DOMAIN = 'ys.vercel.app'; tenant.forgetCompany();
+    const P2 = mk('ys.vercel.app');
+    r = await P2.call('GET', '/api/store'); ok(r.json.store && r.json.store.slug === SI && r.json.primary === true, '(path mode) with no store chosen in the browser, the home page is the primary store');
+    await P2.call('GET', `/s/${SH}`); r = await P2.call('GET', '/api/store'); ok(r.json.store.slug === SH && !r.json.primary, 'a store chosen with /s/<store> still takes precedence in that browser');
+    await P2.call('GET', '/s/exit'); r = await P2.call('GET', '/api/store'); ok(r.json.store.slug === SI && r.json.primary === true, '/s/exit returns to the home page store');
+    r = await P2.call('GET', '/api/platform/slug-check?slug=free-' + run); ok(r.status === 200 && r.json.available === true, 'the platform API stays reachable on the home page host');
+    process.env.STORE_URL_MODE = 'subdomain'; process.env.PLATFORM_DOMAIN = 'ys.test'; tenant.forgetCompany();
+    await query('UPDATE companies SET is_primary = false'); tenant.forgetCompany(); // leave the site without a home page, as the tests found it
+
     console.log(`\nAll ${checks} checks passed.`);
   } catch (e) {
     console.error('\n' + (e.stack || e.message)); process.exitCode = 1;
   }
   // Remove everything the test created (all tables cascade from the company).
   try {
-    await query("DELETE FROM companies WHERE slug = ANY($1)", [[SA, SB, 'tg' + run, 'tw' + run, 'tx' + run]]);
+    await query("DELETE FROM companies WHERE slug = ANY($1)", [[SA, SB, 'tg' + run, 'tw' + run, 'tx' + run, 'th' + run, 'ti' + run]]);
     await query('DELETE FROM platform_owners WHERE email = ANY($1)', [[mailA, mailB]]);
+    if (prevHome) await query('UPDATE companies SET is_primary = true WHERE id = $1', [prevHome.id]);
   } catch (e) { console.error('Cleanup failed:', e.message); }
   server.close();
   setTimeout(() => process.exit(process.exitCode || 0), 200);

@@ -159,6 +159,7 @@ app.use(ah(async (req, res, next) => {
     for (const k of ['userId', 'ownerId', 'cart', 'guestOrderIds', 'pendingOrderId', 'csrfToken']) delete s[k];
   }
   req.preview = !!found.preview;
+  req.primary = !!found.primary; // this request reached the store through the site's home page
   return runWith(company, next);
 }));
 
@@ -184,7 +185,7 @@ app.get('/api/store', ah(async (req, res) => {
     if (draft) { chosen = draft; previewing = true; }
   }
   res.json({
-    platform: false, preview: !!req.preview, platformUrl: platformUrl(req),
+    platform: false, preview: !!req.preview, primary: !!req.primary, platformUrl: platformUrl(req),
     store: {
       name: c.name, slug: c.slug,
       color: color && COLOR_RE.test(color) ? color : null,
@@ -2141,6 +2142,26 @@ app.post('/api/admin/wipe', authLimiter, requireAdmin, requireCsrf, ah(async (re
   res.json({ ok: true, removed: before, disconnected: disconnect });
 }));
 
+// ---- Home page of the site (admin → Settings → Home page) ----
+// One store at a time can be what visitors see at the site's home address (https://<site>/). The first store to
+// finish setup gets it automatically (see platform.js); here the owner can release it, or claim it when it is free.
+app.post('/api/admin/home-page', requireAdmin, requireCsrf, ah(async (req, res) => {
+  const want = req.body && req.body.use;
+  if (typeof want !== 'boolean') return bad(res, 'Invalid request.');
+  const id = companyId();
+  if (want) {
+    let claimed;
+    try {
+      claimed = (await query("UPDATE companies SET is_primary = true WHERE id = $1 AND status = 'active' AND NOT EXISTS (SELECT 1 FROM companies WHERE is_primary AND id <> $1) RETURNING id", [id])).rows[0];
+    } catch (err) { if (err.code !== '23505') throw err; }
+    if (!claimed) return res.status(409).json({ error: 'Another store is already the home page of this site. Its owner has to release it first.' });
+  } else {
+    await query('UPDATE companies SET is_primary = false WHERE id = $1', [id]);
+  }
+  forgetCompany();
+  res.json({ ok: true, isHome: want });
+}));
+
 // ---- "Get your store live" checklist (admin → Get started) ----
 app.get('/api/admin/setup', requireAdmin, ah(async (req, res) => {
   const cid = companyId();
@@ -2175,8 +2196,10 @@ app.get('/api/admin/settings', requireAdmin, ah(async (req, res) => {
     fields[k] = def.secret ? { secret: true, set: !!cfg[k] } : { secret: false, set: !!cfg[k], value: cfg[k] || '' };
   }
   const row = (await query('SELECT name, slug, custom_domain FROM companies WHERE id = $1', [c.id])).rows[0];
+  const hp = (await query('SELECT (SELECT is_primary FROM companies WHERE id = $1) AS mine, EXISTS (SELECT 1 FROM companies WHERE is_primary AND id <> $1) AS taken', [c.id])).rows[0];
   res.json({
     store: { name: row.name, slug: row.slug, customDomain: row.custom_domain || '' },
+    homePage: { isHome: !!hp.mine, taken: !!hp.taken, url: `${req.protocol}://${req.get('host')}/` },
     fields,
     webhookUrl: `${req.protocol}://${req.get('host')}/api/razorpay-webhook`
   });

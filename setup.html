@@ -161,7 +161,10 @@
         if (ok === false) return;
         const target = step + 1;
         await saveStep(target);
-        if (last) { await api('PUT', `/api/platform/stores/${store.id}/onboarding`, { complete: true }); }
+        if (last) {
+          const done = await api('PUT', `/api/platform/stores/${store.id}/onboarding`, { complete: true });
+          store.isHome = !!done.homePage; store.homeUrl = done.homeUrl; // did the store become the site's home page?
+        }
         busy = false;
         await go(target);
       } catch (err) { showError(err.message); }
@@ -293,14 +296,19 @@
   }
 
   function renderDone() {
+    // The first store to finish setup becomes the home page of the site; later ones live at their own address.
+    const live = store.isHome ? store.homeUrl : store.url;
     $('wzCard').innerHTML = `
       <div class="wz-done">
-        <div class="wz-check" aria-hidden="true">✓</div>
-        <h1>${esc(store.name)} is ready</h1>
-        <p class="wz-sub">Open your admin to add the finishing touches, or have a look at your store.</p>
+        <div class="wz-check" aria-hidden="true">\u2713</div>
+        <h1>${esc(store.name)} is live</h1>
+        <p class="wz-sub">${store.isHome
+          ? 'Your store is now the home page of this site:'
+          : 'Your store is ready at its own address. (The home page of this site already belongs to another store; you can swap it in Admin \u2192 Settings.)'}</p>
+        <p class="wz-url" style="margin:0 auto 4px;max-width:480px;"><b>${esc(live)}</b></p>
         <div class="wz-links">
-          <a class="primary" href="${esc(store.adminUrl)}">Open admin</a>
-          <a href="${esc(store.url)}" target="_blank" rel="noopener">View store</a>
+          <a class="primary" href="${esc(live)}">View your store</a>
+          <a href="${esc(store.adminUrl)}">Open admin</a>
           <a href="/platform.html">My stores</a>
         </div>
       </div>`;
@@ -325,6 +333,7 @@
       if (pick) {
         const o = await api('GET', `/api/platform/stores/${pick.id}/onboarding`);
         store = o.store;
+        store.isHome = !!o.isHome; store.homeUrl = o.homeUrl;
         furthest = Math.min(o.step, DONE);
         currentTheme = o.theme || 'aurora';
         step = o.completed ? DONE : Math.min(Math.max(o.step, 2), STEPS.length);

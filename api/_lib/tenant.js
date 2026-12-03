@@ -86,6 +86,17 @@ async function cookieStore(req) {
   return slug && !validateSlug(slug) ? lookup('slug', slug) : null;
 }
 
+// The store that owns the home page of this site, if one does (companies.is_primary; at most one).
+async function primaryStore() {
+  const hit = companyCache.get('primary');
+  if (hit && Date.now() - hit.at < TTL_MS) return hit.company;
+  let company = null;
+  try { company = (await query(`SELECT ${COLUMNS} FROM companies WHERE is_primary AND status = 'active' LIMIT 1`)).rows[0] || null; }
+  catch (e) { /* init-db adds the column; until it has run there simply is no home-page store */ }
+  companyCache.set('primary', { at: Date.now(), company });
+  return company;
+}
+
 // → { platform: true } | { company } | { company: null } (unknown store)
 async function resolveHost(req) {
   const host = cleanHost(req);
@@ -94,13 +105,23 @@ async function resolveHost(req) {
     if (req.path.startsWith('/api/platform/')) return { platform: true };
     const company = await cookieStore(req);
     if (company) return { company, preview: true };
+    // No store chosen in this browser: the home page of the site belongs to the primary store, if there is one.
+    // (preview: true keeps /platform.html and /setup.html reachable, since they are not store pages.)
+    const home = await primaryStore();
+    if (home) return { company: home, preview: true, primary: true };
     // A single-store deployment (or local preview): DEFAULT_STORE_SLUG is shown when no store was chosen.
     const fallback = (process.env.DEFAULT_STORE_SLUG || '').toLowerCase();
     const def = fallback ? await lookup('slug', fallback) : null;
     return def ? { company: def } : { platform: true };
   }
   if (root) {
-    if (host === root || host === 'www.' + root) return { platform: true };
+    if (host === root || host === 'www.' + root) {
+      if (!req.path.startsWith('/api/platform/')) {
+        const home = await primaryStore();
+        if (home) return { company: home, preview: true, primary: true };
+      }
+      return { platform: true };
+    }
     if (host.endsWith('.' + root)) {
       const sub = host.slice(0, -(root.length + 1));
       return { company: sub.includes('.') ? null : await lookup('slug', sub) };
@@ -195,6 +216,6 @@ async function saveConfig(values, id = companyId()) {
 
 module.exports = {
   runWith, currentCompany, companyId, validateSlug, slugFromName, resolveHost, forgetCompany,
-  storeUrl, platformUrl, platformDomain, getConfig, saveConfig, CONFIG_FIELDS, pathMode, STORE_COOKIE,
+  storeUrl, platformUrl, primaryStore, platformDomain, getConfig, saveConfig, CONFIG_FIELDS, pathMode, STORE_COOKIE,
   findCompanyBySlug: (slug) => lookup('slug', slug)
 };

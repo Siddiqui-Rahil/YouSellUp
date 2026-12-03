@@ -95,6 +95,9 @@ async function onboardingSchema() {
   await sql`ALTER TABLE companies ADD COLUMN IF NOT EXISTS published_at TIMESTAMPTZ`;
   await sql`ALTER TABLE companies ADD COLUMN IF NOT EXISTS domain_status TEXT NOT NULL DEFAULT 'none'`;  // none | pending | active
   await sql`ALTER TABLE companies ADD COLUMN IF NOT EXISTS domain_verified_at TIMESTAMPTZ`;
+  // The store shown at the home page of the site (at most one: the unique index allows a single TRUE).
+  await sql`ALTER TABLE companies ADD COLUMN IF NOT EXISTS is_primary BOOLEAN NOT NULL DEFAULT false`;
+  await sql`CREATE UNIQUE INDEX IF NOT EXISTS companies_one_home_page_idx ON companies ((is_primary)) WHERE is_primary`;
   await sql`ALTER TABLE platform_owners ADD COLUMN IF NOT EXISTS email_verified_at TIMESTAMPTZ`;
   await sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS is_sample BOOLEAN NOT NULL DEFAULT false`;
   await sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS payment_mode TEXT NOT NULL DEFAULT 'razorpay'`; // razorpay | whatsapp

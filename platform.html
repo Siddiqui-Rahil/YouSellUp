@@ -36,6 +36,7 @@
   .pf-addr{display:flex; align-items:stretch;}
   .pf-addr input{flex:1; min-width:0;}
   .pf-addr span{display:flex; align-items:center; padding:0 12px; border:1px solid var(--line); border-left:0; background:rgba(255,255,255,.04); font-size:0.8rem; color:var(--muted); white-space:nowrap;}
+  .pf-home{display:inline-block; margin-left:8px; padding:1px 8px; border:1px solid rgba(111,209,138,.5); border-radius:99px; color:#6fd18a; font-size:.65rem; letter-spacing:.6px; text-transform:uppercase; font-weight:500; vertical-align:middle;}
   .pf-hint{font-size:0.78rem; margin-top:6px; min-height:1.2em; color:var(--muted);}
   .pf-hint.bad{color:#ff8fb1;} .pf-hint.good{color:#6fd18a;}
   .pf-muted{color:var(--muted); font-size:0.85rem; text-align:center; margin:10px 0 20px;}
@@ -122,7 +123,7 @@
 (function () {
   if (!window.ffStorePromise) return;
   window.ffStorePromise.then((d) => {
-    if (!d || !d.preview || !d.store) return;
+    if (!d || !d.preview || !d.store || d.primary) return; // (when the store IS the home page there is nothing to explain)
     const bar = document.createElement('div');
     bar.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:200;background:#1d1a31;color:#ece8f7;font:.8rem Poppins,sans-serif;text-align:center;padding:8px 12px;border-bottom:1px solid rgba(255,255,255,.14)';
     const msg = document.createTextNode('This browser is currently showing the store \u201c' + d.store.name + '\u201d at the home page. ');
@@ -192,8 +193,8 @@
     $('noStores').hidden = stores.length > 0;
     $('storeList').innerHTML = stores.map((s) => `
       <div class="pf-store">
-        <div><b>${esc(s.name)}</b><small>${esc(s.url.replace(/^https?:\/\//, ''))}</small></div>
-        <div class="pf-links">${s.setupInProgress ? `<a href="/setup.html?store=${s.id}">Continue setup</a>` : ''}<a href="${esc(s.url)}" target="_blank" rel="noopener">View store</a><a href="${esc(s.adminUrl)}" target="_blank" rel="noopener">Admin</a></div>
+        <div><b>${esc(s.name)}${s.isHome ? ' <span class="pf-home">Home page</span>' : ''}</b><small>${esc((s.isHome ? s.homeUrl : s.url).replace(/^https?:\/\//, ''))}</small></div>
+        <div class="pf-links">${s.setupInProgress ? `<a href="/setup.html?store=${s.id}">Continue setup</a>` : ''}<a href="${esc(s.isHome ? s.homeUrl : s.url)}" target="_blank" rel="noopener">View store</a><a href="${esc(s.adminUrl)}" target="_blank" rel="noopener">Admin</a></div>
       </div>`).join('');
   }
   $('navLogout').addEventListener('click', async (e) => {

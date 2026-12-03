@@ -1356,12 +1356,32 @@
         ${field('email_from', 'Send from', { placeholder: 'Your Store <you@yourdomain.com>' })}
       </div>
       <button type="button" class="btn-small" id="setSave">Save settings</button>
+      <div class="admin-card" style="margin-top:20px;" id="homeCard">
+        <h2>Home page of this site</h2>
+        ${s.homePage.isHome
+          ? `<p class="admin-muted">This store is what visitors see at <strong>${esc(s.homePage.url)}</strong>. The YouSellUp platform (sign-up and your stores) is still available at <strong>/platform.html</strong>, and the <em>My stores</em> link at the top of this admin goes there.</p>
+             <button type="button" class="btn-small btn-ghost" id="homeOff">Stop using this store as the home page</button>`
+          : s.homePage.taken
+            ? '<p class="admin-muted">Another store is the home page of this site, and only one store can be. This store is available at its own address. Its owner can release the home page in their Settings.</p>'
+            : `<p class="admin-muted">The home page of this site (<strong>${esc(s.homePage.url)}</strong>) is currently the YouSellUp platform. Make this store the home page and visitors will see it there instead. The platform moves to /platform.html.</p>
+               <button type="button" class="btn-small" id="homeOn">Use this store as the home page</button>`}
+      </div>
       <div class="admin-card danger-zone" style="margin-top:34px;">
         <h2>Danger zone</h2>
         <p class="admin-muted">To change only how your store <em>looks</em>, use <strong>Themes \u2192 Reset to original look</strong>. The button below deletes your products, photos, categories, customers, orders and homepage content and starts the store again from empty. It asks for a backup, your store\u2019s name and your password.</p>
         <button type="button" class="btn-small btn-danger" id="dzWipe">Delete everything in my store\u2026</button>
       </div>`;
     $('#dzWipe').addEventListener('click', wipeStoreDialog);
+    for (const [id, use] of [['#homeOn', true], ['#homeOff', false]]) {
+      const b = $(id);
+      if (b) b.addEventListener('click', async () => {
+        try {
+          await api('POST', '/api/admin/home-page', { use });
+          toast(use ? 'This store is now the home page of the site.' : 'The home page of the site is the platform again.');
+          renderSettings();
+        } catch (err) { fail(err); }
+      });
+    }
     const clear = new Set();
     panel.querySelectorAll('[data-clear]').forEach((b) => b.addEventListener('click', () => {
       clear.add(b.dataset.clear);
