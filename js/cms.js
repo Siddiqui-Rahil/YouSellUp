@@ -1,5 +1,16 @@
 // Applies text and images edited in /admin → Site content on top of the
 // built-in defaults in the page. If the request fails the page just keeps its defaults.
+// In the admin's preview frame: show text as it is typed, before it is saved (admin → Homepage content).
+if (window.name === 'ys-preview') {
+  window.addEventListener('message', (e) => {
+    if (e.origin !== location.origin || !e.data || e.data.type !== 'ys-content' || !e.data.texts) return;
+    Object.entries(e.data.texts).forEach(([key, v]) => {
+      if (typeof v !== 'string' || !v) return;
+      document.querySelectorAll('[data-cms]').forEach((el) => { if (el.dataset.cms === key) el.textContent = v; });
+    });
+  });
+}
+
 window.ffCmsPromise = (async function ffCms() { // (js/store.js waits for this before it reveals the page)
   let data;
   try {

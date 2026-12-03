@@ -1414,3 +1414,27 @@ img,video,svg{max-width:100%;}
   .admin-rank-btns{flex:1 0 100%; justify-content:flex-end;}
   .admin-rank-n{width:auto;}
 }
+
+/* The site's own `section{padding:100px 6%}` must not leak into admin components (it squeezed the settings cards on phones). */
+.admin-main,.st-card,.hc-card{padding:0;}
+@media (max-width:640px){
+  .st-head{flex-wrap:wrap; gap:12px; padding:16px 16px 4px;}
+  .st-title{flex:1 1 calc(100% - 56px);}
+  .st-badge{margin-left:54px; white-space:normal;}
+  .st-body{padding:12px 16px 6px;}
+  .st-foot{padding:14px 16px 16px;}
+  .st-foot .btn-small{flex:1 1 auto;}
+}
+
+/* live preview next to Homepage content (and a jump link in the theme editor on phones) */
+.site-split{display:grid; grid-template-columns:minmax(0,1fr) 430px; gap:24px; align-items:start;}
+.site-edit{min-width:0;}
+.site-preview{position:sticky; top:90px;}
+.site-peek,.preview-jump{display:none;}
+@media (max-width:1100px){
+  .site-split{grid-template-columns:minmax(0,1fr);}
+  .site-preview{display:none; position:static;}
+  .site-split.show-preview .site-preview{display:block; order:-1;}
+  .site-peek{display:inline-block;}
+}
+@media (max-width:1000px){ .preview-jump{display:inline-block; margin-left:8px;} }

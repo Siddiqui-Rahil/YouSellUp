@@ -1120,8 +1120,10 @@
     const wrap = document.querySelector('.theme-frame-wrap'), f = $('#thFrame');
     if (!wrap || !f) return;
     if (previewDevice === 'mobile') {
-      wrap.style.width = '390px'; wrap.style.height = '780px';
-      f.style.width = '390px'; f.style.height = '780px'; f.style.transform = '';
+      const h = Math.max(480, Math.min(780, window.innerHeight - 170));
+      const k = Math.min(1, (wrap.parentNode.clientWidth || 390) / 390);
+      wrap.style.width = Math.round(390 * k) + 'px'; wrap.style.height = Math.round(h * k) + 'px';
+      f.style.width = '390px'; f.style.height = h + 'px'; f.style.transform = k < 1 ? `scale(${k})` : '';
       return;
     }
     const k = Math.min(1, wrap.parentNode.clientWidth / 1280);
@@ -1164,7 +1166,7 @@
     panel.innerHTML = `
       <div class="theme-editor">
         <div class="theme-controls admin-card">
-          <p><button type="button" class="btn-link" id="thBack">← All themes</button></p>
+          <p><button type="button" class="btn-link" id="thBack">← All themes</button> <button type="button" class="btn-small preview-jump" id="thJump">See preview ↓</button></p>
           <h2>${esc(meta.name)}</h2>
           <p class="theme-meta">${esc(meta.layout)} · ${meta.mode === 'dark' ? 'Dark' : 'Light'} · Mobile ready</p>
           <div class="site-field"><label class="site-label" for="thSwitch">Theme</label>
@@ -1237,6 +1239,7 @@
       b.hidden = true;
       changed();
     }));
+    $('#thJump').addEventListener('click', () => document.querySelector('.theme-preview').scrollIntoView({ behavior: 'smooth' }));
     $('#thSwitch').addEventListener('change', (e) => { edit = { id: e.target.value, settings: {} }; editDirty = true; themeEditor(); });
     $('#thPage').addEventListener('change', (e) => { previewPage = e.target.value; frame.src = previewPage; });
     panel.querySelectorAll('[data-device]').forEach((b) => b.addEventListener('click', () => {
@@ -1709,9 +1712,10 @@
     };
     const field = (f) => (f.type === 'image' ? imageField(f) : (f.key === 'brand_color' ? colorField(f) : textField(f)));
 
-    panel.innerHTML = `
+    panel.innerHTML = `<div class="site-split" id="siteSplit"><div class="site-edit">
       <div class="hc-top">
         <p class="admin-muted">Changes appear on your store straight away (visitors may need to refresh). Leave a text box empty to use the standard wording shown under it.</p>
+        <button type="button" class="btn-small site-peek" id="sitePeek">Show preview</button>
         <a class="btn-small btn-ghost" href="/index.html" target="_blank" rel="noopener">See my store ↗</a>
       </div>
       ${data.groups.map((g, i) => {
@@ -1722,7 +1726,47 @@
           <div class="st-body">${fields.map(field).join('')}</div>
           ${hasText ? `<div class="st-foot"><button type="button" class="btn-small" data-save-card>Save ${esc(g.name.toLowerCase())}</button><span class="st-msg" role="status" aria-live="polite"></span></div>` : ''}
         </section>`;
-      }).join('')}`;
+      }).join('')}
+      </div>
+      <aside class="theme-preview site-preview" aria-label="Preview of your store">
+        <div class="theme-preview-bar">
+          <strong>Preview</strong>
+          <div class="theme-devices" role="group" aria-label="Preview size">
+            <button type="button" class="${previewDevice === 'desktop' ? 'active' : ''}" data-device="desktop">Desktop</button>
+            <button type="button" class="${previewDevice === 'mobile' ? 'active' : ''}" data-device="mobile">Phone</button>
+          </div>
+        </div>
+        <div class="theme-frame-wrap ${previewDevice}"><iframe id="thFrame" name="ys-preview" src="/index.html" title="Store preview"></iframe></div>
+        <p class="admin-muted">Your real store. Text updates here as you type; it is only live once you press Save.</p>
+      </aside></div>`;
+
+    // live preview: pictures are saved when uploaded (the frame reloads); text is sent to the frame as it is typed
+    const frame = $('#thFrame');
+    const pushContent = () => {
+      if (!frame || !frame.contentWindow) return;
+      const texts = {};
+      panel.querySelectorAll('[data-site-text]').forEach((el) => {
+        const f = data.fields.find((x) => x.key === el.dataset.siteText);
+        if (f && f.type !== 'image' && f.key !== 'brand_color') texts[f.key] = el.value.trim() || fillStore(f.default);
+      });
+      frame.contentWindow.postMessage({ type: 'ys-content', texts }, location.origin);
+    };
+    frame.addEventListener('load', () => { setTimeout(pushContent, 300); setTimeout(pushContent, 1200); });
+    fitFrame();
+    if (!window.ffThemeResize) { window.ffThemeResize = true; window.addEventListener('resize', () => fitFrame()); }
+    panel.querySelectorAll('[data-device]').forEach((b) => b.addEventListener('click', () => {
+      previewDevice = b.dataset.device;
+      panel.querySelectorAll('[data-device]').forEach((x) => x.classList.toggle('active', x === b));
+      panel.querySelector('.theme-frame-wrap').className = 'theme-frame-wrap ' + previewDevice;
+      fitFrame();
+    }));
+    $('#sitePeek').addEventListener('click', () => {
+      const on = $('#siteSplit').classList.toggle('show-preview');
+      $('#sitePeek').textContent = on ? 'Hide preview' : 'Show preview';
+      if (on) { fitFrame(); pushContent(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
+    });
+    let pushTimer;
+    panel.addEventListener('input', (e) => { if (e.target.matches('[data-site-text]')) { clearTimeout(pushTimer); pushTimer = setTimeout(pushContent, 250); } });
 
     // live "42 / 80" counters
     const count = (el) => { const c = panel.querySelector(`[data-count-for="${el.id}"]`); if (c) c.textContent = `${el.value.length} / ${c.dataset.max}`; };
