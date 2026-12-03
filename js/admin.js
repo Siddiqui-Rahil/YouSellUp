@@ -1174,7 +1174,7 @@
             <p class="admin-muted">Switching theme clears your customizations below.</p></div>
           <h3 class="theme-h3">Customize</h3>
           ${[['Colours and fonts', ['accent', 'heading_font', 'body_font']],
-             ['Top of your homepage', ['hero', 'hero_dim', 'slideshow', 'hero_text', 'hero_link', 'announcement']],
+             ['Top of your homepage', ['hero', 'tiles', 'hero_dim', 'slideshow', 'hero_text', 'hero_link', 'announcement']],
              ['Sections', ['order', 'show_story', 'show_shop_heading', 'show_categories', 'show_contact']],
              ['Products', ['grid', 'card', 'radius', 'show_badges']]].map(([h, keys]) => `<h4 class="theme-h4">${h}</h4>${keys.map(control).join('')}`).join('')}
           <p class="admin-muted">Banner pictures: upload or remove them under <strong>Homepage content → Top banner</strong>. Only the pictures you upload are shown.</p>
@@ -1671,8 +1671,8 @@
     const panel = $('#adminPanel');
     const keepY = window.scrollY;
     panel.innerHTML = '<p class="cart-empty">Loading…</p>';
-    let data;
-    try { data = await api('GET', '/api/admin/site-content'); } catch (err) { panel.innerHTML = ''; return fail(err); }
+    let data, layout;
+    try { [data, layout] = await Promise.all([api('GET', '/api/admin/site-content'), api('GET', '/api/admin/layout')]); } catch (err) { panel.innerHTML = ''; return fail(err); }
     const fillStore = (t) => String(t || '').replace('{store}', data.storeName);
     const byGroup = (g) => data.fields.filter((f) => f.group === g.name);
     const help = (t) => (t ? `<p class="st-help">${esc(t)}</p>` : '');
@@ -1718,11 +1718,37 @@
         <button type="button" class="btn-small site-peek" id="sitePeek">Show preview</button>
         <a class="btn-small btn-ghost" href="/index.html" target="_blank" rel="noopener">See my store ↗</a>
       </div>
+      <section class="st-card hc-card" id="layoutCard">
+        <div class="st-head"><span class="st-icon hc-num">★</span><div class="st-title"><h2>Homepage layout</h2><p>Choose what visitors see first: a banner, your products straight away, or all your categories as picture tiles.</p></div></div>
+        <div class="st-body">
+          <div class="lay-group"><h3>Top of the homepage</h3>
+            <div class="lay-opts" role="radiogroup" aria-label="Top of the homepage">
+              ${[['full', 'Big banner', 'Your banner pictures, full height.', '<i class="ban"></i>'],
+                 ['compact', 'Short banner', 'A slimmer banner so products show sooner.', '<i class="ban sm"></i>'],
+                 ['hidden', 'No banner', 'Delete the banner: your products show straight away.', '<i class="row"></i>'],
+                 ['categories', 'No banner, show categories', 'Replace the banner with a tile for every category.', '<i class="row tiles"></i>']
+                ].map(([v, t, d, pic]) => `<button type="button" class="lay-opt" role="radio" data-lay-hero="${v}"><span class="lay-pic"><i class="bar"></i>${pic}<i class="row"><i></i><i></i><i></i></i></span><b>${t}</b><small>${d}</small></button>`).join('')}
+            </div></div>
+          <div class="lay-group"><h3>Categories</h3>
+            <div class="lay-checks">
+              <label class="admin-check"><input type="checkbox" data-lay-flag="tiles"> Show every category as a picture tile (under the banner, or at the top if there is no banner)</label>
+              <label class="admin-check"><input type="checkbox" data-lay-flag="show_categories"> Show category buttons above the products (All, Skincare, …)</label>
+            </div></div>
+          <div class="lay-group"><h3>Sections</h3>
+            <div class="lay-checks">
+              <label class="admin-check"><input type="checkbox" data-lay-flag="show_shop_heading"> Show the “Our products” heading</label>
+              <label class="admin-check"><input type="checkbox" data-lay-flag="show_story"> Show the “About us” section</label>
+              <label class="admin-check"><input type="checkbox" data-lay-flag="show_contact"> Show the contact section</label>
+            </div></div>
+          <p class="admin-muted">Colours, fonts and more layout options are under <button type="button" class="btn-link" data-go="themes">Themes</button>.</p>
+        </div>
+        <div class="st-foot"><button type="button" class="btn-small" id="layoutSave">Save layout</button><span class="st-msg" id="layoutMsg" role="status" aria-live="polite"></span></div>
+      </section>
       ${data.groups.map((g, i) => {
         const fields = byGroup(g);
         const hasText = fields.some((f) => f.type !== 'image');
         return `<section class="st-card hc-card" data-card="${esc(g.name)}">
-          <div class="st-head"><span class="st-icon hc-num">${i + 1}</span><div class="st-title"><h2>${esc(g.name)}</h2><p>${esc(g.text)}</p></div></div>
+          <div class="st-head"><span class="st-icon hc-num">${i + 2}</span><div class="st-title"><h2>${esc(g.name)}</h2><p>${esc(g.text)}</p></div></div>
           <div class="st-body">${fields.map(field).join('')}</div>
           ${hasText ? `<div class="st-foot"><button type="button" class="btn-small" data-save-card>Save ${esc(g.name.toLowerCase())}</button><span class="st-msg" role="status" aria-live="polite"></span></div>` : ''}
         </section>`;
@@ -1767,6 +1793,46 @@
     });
     let pushTimer;
     panel.addEventListener('input', (e) => { if (e.target.matches('[data-site-text]')) { clearTimeout(pushTimer); pushTimer = setTimeout(pushContent, 250); } });
+
+    // ---- homepage layout card ----
+    const lay = { ...(layout.theme.settings || {}) };
+    const heroNow = () => lay.hero || (layout.theme.defaults && layout.theme.defaults.hero) || 'full';
+    const flag = (k) => (k === 'tiles' ? (lay.tiles === 'yes' || heroNow() === 'categories') : lay[k] !== false);
+    const paintLayout = () => {
+      panel.querySelectorAll('[data-lay-hero]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.layHero === heroNow())));
+      panel.querySelectorAll('[data-lay-flag]').forEach((c) => { c.checked = flag(c.dataset.layFlag); });
+    };
+    const pushLayout = () => {
+      if (frame && frame.contentWindow) frame.contentWindow.postMessage({ type: 'ys-theme', theme: { ...layout.theme, settings: { ...lay } } }, location.origin);
+    };
+    paintLayout();
+    panel.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => { tab = b.dataset.go; renderTab({ top: true }); }));
+    panel.querySelectorAll('[data-lay-hero]').forEach((b) => b.addEventListener('click', () => {
+      lay.hero = b.dataset.layHero;
+      if (lay.hero === 'categories') delete lay.tiles; // the tiles are part of that choice
+      paintLayout(); pushLayout();
+    }));
+    panel.querySelectorAll('[data-lay-flag]').forEach((c) => c.addEventListener('change', () => {
+      const k = c.dataset.layFlag;
+      if (k === 'tiles') { lay.tiles = c.checked ? 'yes' : 'no'; if (!c.checked && lay.hero === 'categories') lay.hero = 'hidden'; }
+      else if (c.checked) delete lay[k]; else lay[k] = false;
+      paintLayout(); pushLayout();
+    }));
+    frame.addEventListener('load', () => { setTimeout(pushLayout, 400); setTimeout(pushLayout, 1300); });
+    $('#layoutSave').addEventListener('click', async () => {
+      const b = $('#layoutSave'), msg = $('#layoutMsg');
+      b.disabled = true; msg.className = 'st-msg'; msg.textContent = 'Saving…';
+      const settings = {};
+      ['hero', 'tiles', 'show_categories', 'show_shop_heading', 'show_story', 'show_contact'].forEach((k) => { settings[k] = k in lay ? lay[k] : null; });
+      try {
+        const out = await api('PUT', '/api/admin/layout', { settings });
+        layout = out; Object.keys(lay).forEach((k) => delete lay[k]); Object.assign(lay, out.theme.settings || {});
+        paintLayout();
+        msg.className = 'st-msg ok'; msg.textContent = '✓ Saved. Your homepage now looks like this.';
+        toast('Layout saved.');
+      } catch (err) { msg.className = 'st-msg bad'; msg.textContent = err.message; }
+      b.disabled = false;
+    });
 
     // live "42 / 80" counters
     const count = (el) => { const c = panel.querySelector(`[data-count-for="${el.id}"]`); if (c) c.textContent = `${el.value.length} / ${c.dataset.max}`; };

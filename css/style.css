@@ -992,23 +992,24 @@ html[data-dim][data-theme] .slide::after{background:linear-gradient(180deg, rgba
 html[data-dim="none"]{--dim:0;} html[data-dim="light"]{--dim:.15;} html[data-dim="medium"]{--dim:.32;} html[data-dim="strong"]{--dim:.5;}
 html[data-dim="none"][data-theme] .slide::after{background:linear-gradient(180deg, transparent 0%, transparent 70%, var(--cream) 100%);}
 html[data-hero="categories"] .hero{display:none;}
-html[data-hero="categories"] #catTiles{display:grid;}
+html[data-hero="categories"] #catTiles,html[data-tiles="on"] #catTiles{display:grid;}
 html[data-herotext="off"] .hero-caption{display:none;}
 html[data-slides="off"] .dots{display:none;}
 html[data-shophead="off"] #collection > .section-title,html[data-shophead="off"] #collection > .section-sub{display:none;}
 html[data-cats="off"] #categoryBar{display:none;}
 html[data-badges="off"] .in-stock-badge{display:none;}
 .hero[data-link]{cursor:pointer;}
-.cat-tiles{display:none; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:16px; max-width:1200px; margin:0 auto; padding:120px 24px 10px;}
-body.has-announce .cat-tiles{padding-top:150px;}
+.cat-tiles{display:none; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:16px; max-width:1200px; margin:0 auto; padding:40px 24px 10px;}
+html[data-hero="hidden"] .cat-tiles,html[data-hero="categories"] .cat-tiles{padding-top:120px;}
+html[data-hero="hidden"] body.has-announce .cat-tiles,html[data-hero="categories"] body.has-announce .cat-tiles{padding-top:150px;}
 .cat-tile{position:relative; display:flex; align-items:flex-end; min-height:220px; overflow:hidden; border-radius:var(--radius,0px); background:var(--surface-2,#222); color:#fff; text-decoration:none;}
 .cat-tile img{position:absolute; inset:0; width:100%; height:100%; object-fit:cover; transition:transform .5s ease;}
 .cat-tile::after{content:""; position:absolute; inset:0; background:linear-gradient(180deg,transparent 35%,rgba(0,0,0,.65));}
 .cat-tile:hover img{transform:scale(1.06);}
 .cat-tile-name{position:relative; z-index:1; padding:18px; font-family:var(--font-heading); font-size:1.4rem; font-weight:600; display:flex; flex-direction:column; gap:2px;}
 .cat-tile-name small{font-family:var(--font-body); font-size:.78rem; font-weight:400; opacity:.85; letter-spacing:.5px;}
-html[data-hero="categories"] #collection{padding-top:50px;}
-@media (max-width:600px){.cat-tiles{grid-template-columns:repeat(2,1fr); gap:10px; padding:100px 14px 6px;} .cat-tile{min-height:150px;} .cat-tile-name{font-size:1.1rem; padding:12px;}}
+html[data-hero="categories"] #collection,html[data-tiles="on"] #collection{padding-top:50px;}
+@media (max-width:600px){.cat-tiles{grid-template-columns:repeat(2,1fr); gap:10px; padding:24px 14px 6px;} html[data-hero="hidden"] .cat-tiles,html[data-hero="categories"] .cat-tiles{padding-top:100px;} .cat-tile{min-height:150px;} .cat-tile-name{font-size:1.1rem; padding:12px;}}
 
 
 /* ---- Daylight: clean and rounded ---- */
@@ -1438,3 +1439,18 @@ img,video,svg{max-width:100%;}
   .site-peek{display:inline-block;}
 }
 @media (max-width:1000px){ .preview-jump{display:inline-block; margin-left:8px;} }
+
+/* Homepage layout card (Admin → Homepage content) */
+.lay-group{margin:6px 0 18px;}
+.lay-group h3{font-size:.95rem; margin:0 0 4px;}
+.lay-opts{display:grid; grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr)); gap:10px; margin-top:10px;}
+.lay-opt{display:flex; flex-direction:column; gap:8px; text-align:left; padding:10px; border:1px solid var(--line); border-radius:12px; background:transparent; color:var(--ink); cursor:pointer; font:inherit;}
+.lay-opt:hover{border-color:var(--rust);}
+.lay-opt[aria-checked="true"]{border-color:var(--rust); box-shadow:0 0 0 2px var(--rust) inset; background:rgba(125,95,191,.12);}
+.lay-opt b{font-size:.88rem; font-weight:600;}
+.lay-opt small{color:var(--muted); font-size:.76rem; line-height:1.35;}
+.lay-pic{display:flex; flex-direction:column; gap:3px; height:64px; padding:5px; border-radius:7px; background:rgba(128,128,128,.14);}
+.lay-pic i{display:block; border-radius:3px; background:rgba(128,128,128,.4);}
+.lay-pic .bar{height:5px;} .lay-pic .ban{flex:3; background:linear-gradient(135deg,var(--rust),#e08fb4);} .lay-pic .ban.sm{flex:1.2;}
+.lay-pic .row{display:flex; gap:3px; flex:2;} .lay-pic .row i{flex:1;} .lay-pic .row.tiles i{background:var(--rust); opacity:.55;}
+.lay-checks{display:flex; flex-direction:column; gap:10px; margin-top:10px;}

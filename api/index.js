@@ -2015,6 +2015,32 @@ async function writeTheme(key, theme) {
 const dropTheme = (key) => query('DELETE FROM settings WHERE company_id = $1 AND key = $2', [companyId(), key]);
 const themeState = async () => ({ ...(await readThemes()), themes: themes.publicThemes(), schema: themes.SCHEMA, fontUrls: themes.fontUrls() });
 
+// Homepage layout (Admin → Homepage content): which parts of the homepage show. These are theme settings, but they are
+// saved straight to the live theme (and to the draft too, if there is one) without touching the "previous theme" history.
+const LAYOUT_KEYS = ['hero', 'tiles', 'show_categories', 'show_shop_heading', 'show_story', 'show_contact'];
+const layoutView = (published) => themes.forStorefront({ id: published.id, settings: published.settings });
+app.get('/api/admin/layout', requireAdmin, ah(async (req, res) => {
+  const { published } = await readThemes();
+  res.json({ theme: layoutView(published) });
+}));
+app.put('/api/admin/layout', requireAdmin, requireCsrf, ah(async (req, res) => {
+  const input = req.body && req.body.settings;
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return bad(res, 'Nothing to save.');
+  if (Object.keys(input).some((k) => !LAYOUT_KEYS.includes(k))) return bad(res, 'Unknown layout setting.');
+  const clean = themes.cleanSettings(Object.fromEntries(Object.entries(input).filter(([, v]) => v !== null)));
+  if (clean.error) return bad(res, clean.error);
+  const current = await readThemes();
+  const merge = (t) => {
+    const settings = { ...t.settings };
+    for (const k of Object.keys(input)) { if (k in clean.value) settings[k] = clean.value[k]; else delete settings[k]; }
+    return { id: t.id, settings };
+  };
+  const published = merge(current.published);
+  await writeTheme('theme_published', published);
+  if (current.draft) await writeTheme('theme_draft', merge(current.draft));
+  res.json({ theme: layoutView(published) });
+}));
+
 app.get('/api/admin/themes', requireAdmin, ah(async (req, res) => { res.json(await themeState()); }));
 
 // Save what the owner is working on. Visible only to them (in preview); the live store is untouched.

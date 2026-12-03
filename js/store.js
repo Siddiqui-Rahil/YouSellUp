@@ -161,6 +161,7 @@
     setAttr('data-story', s.show_story === false ? 'off' : '');
     setAttr('data-contact', s.show_contact === false ? 'off' : '');
     setAttr('data-dim', s.hero_dim);
+    setAttr('data-tiles', s.tiles === 'yes' ? 'on' : '');
     setAttr('data-slides', s.slideshow === false ? 'off' : '');
     setAttr('data-herotext', s.hero_text === false ? 'off' : '');
     setAttr('data-shophead', s.show_shop_heading === false ? 'off' : '');

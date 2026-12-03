@@ -266,6 +266,17 @@ const server = http.createServer(app).listen(0, async () => {
       r = await A.call('DELETE', '/api/admin/sample-products'); ok(r.status === 200 && r.json.removed === 8, 'sample products can be removed in one click');
       r = await A.call('GET', '/api/admin/products'); ok(r.json.products.length === before, "and the store's own products are untouched");
     }
+    {
+      r = await pubA.call('GET', '/api/admin/layout'); ok(r.status === 401, 'the layout settings need a login');
+      r = await A.call('PUT', '/api/admin/layout', { settings: { accent: '#ff0000' } }); ok(r.status === 400, 'only layout settings can be saved from Homepage content');
+      r = await A.call('PUT', '/api/admin/layout', { settings: { hero: 'banana' } }); ok(r.status === 400, 'an invalid layout choice is refused');
+      r = await A.call('PUT', '/api/admin/layout', { settings: { hero: 'hidden', tiles: 'yes', show_categories: false } });
+      ok(r.status === 200 && r.json.theme.settings.hero === 'hidden' && r.json.theme.settings.tiles === 'yes' && r.json.theme.settings.show_categories === false, 'the homepage layout is saved straight to the live theme');
+      r = await A.call('GET', '/api/store'); ok(r.json.theme.settings.hero === 'hidden' && r.json.theme.settings.tiles === 'yes', 'and visitors get it');
+      r = await B.call('GET', '/api/store'); ok(r.json.theme.settings.hero === undefined, "another store's layout is untouched");
+      r = await A.call('PUT', '/api/admin/layout', { settings: { hero: null, tiles: null, show_categories: null } });
+      ok(r.status === 200 && Object.keys(r.json.theme.settings).length === 0, 'null puts a layout setting back to the theme default');
+    }
     r = await pubA.call('GET', '/api/admin/themes'); ok(r.status === 401, 'the theme admin needs a login');
     r = await C1.call('GET', '/api/admin/themes'); ok(r.status === 403, 'a customer is not an admin');
     for (const [label, body] of [
