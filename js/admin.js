@@ -1449,7 +1449,7 @@
           <p class="admin-muted" style="font-size:.9rem;line-height:1.6;">Your store is back to a fresh start and you have been signed out of its admin. Your login is kept, so you can sign in again any time. Taking you to YouSellUp\u2026</p>
           <div class="wipe-spinner" role="status" aria-label="Redirecting"></div>`;
         await new Promise((r) => setTimeout(r, 3000));
-        window.location.assign(out.redirect || '/platform.html');
+        window.location.assign(out.redirect || '/');
       } catch (e) {
         working = false;
         [name, pass, ok, disc, overlay.querySelector('#wzCancel')].forEach((el) => { el.disabled = false; });
@@ -1575,10 +1575,10 @@
       ${card('homepage', 'home', 'Home page of this site', 'Which store visitors see when they open the website’s main address.',
         s.homePage.isHome ? badge('ok', '✓ This store') : (s.homePage.taken ? badge('opt', 'Another store') : badge('opt', 'Not set')),
         s.homePage.isHome
-          ? `<p class="st-help" style="margin-top:0;">This store is what visitors see at <strong>${esc(s.homePage.url)}</strong>. The YouSellUp platform (sign-up and your stores) is still available at <strong>/platform.html</strong>, and the <em>My stores</em> link at the top of this page goes there.</p>`
+          ? `<p class="st-help" style="margin-top:0;">This store is what visitors see at <strong>${esc(s.homePage.url)}</strong>.</p>`
           : (s.homePage.taken
             ? '<p class="st-help" style="margin-top:0;">Another store is the home page of this site, and only one store can be. This store is available at its own address. Its owner can release the home page in their settings.</p>'
-            : `<p class="st-help" style="margin-top:0;">The main address (<strong>${esc(s.homePage.url)}</strong>) currently shows the YouSellUp platform. Make this store the home page and visitors will see your store there instead. The platform moves to /platform.html.</p>`),
+            : `<p class="st-help" style="margin-top:0;">The main address (<strong>${esc(s.homePage.url)}</strong>) currently shows the YouSellUp platform. Make this store the home page and visitors will see your store there instead.</p>`),
         s.homePage.isHome ? '<button type="button" class="btn-small btn-ghost" id="homeOff">Stop using this store as the home page</button>'
           : (s.homePage.taken ? '' : '<button type="button" class="btn-small" id="homeOn">Use this store as the home page</button>'))}
 

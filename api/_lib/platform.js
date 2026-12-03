@@ -9,7 +9,7 @@
 // creates carries that company's id.
 const bcrypt = require('bcryptjs');
 const { query, transaction } = require('./db');
-const { validateSlug, slugFromName, storeUrl, forgetCompany } = require('./tenant');
+const { validateSlug, slugFromName, storeUrl, forgetCompany, platformEnabled } = require('./tenant');
 const themes = require('./themes');
 const { SAMPLES, sampleRows, addSamples } = require('./samples');
 const { sql } = require('./db');
@@ -41,7 +41,7 @@ module.exports = registerPlatform;
 module.exports.starterContent = starterContent;
 
 function registerPlatform(app, { ah, authLimiter, lightLimiter, requireCsrf, ensureCsrfToken }) {
-  const onlyPlatform = (req, res, next) => (req.platformHost ? next() : res.status(404).json({ error: 'Not found.' }));
+  const onlyPlatform = (req, res, next) => (req.platformHost && platformEnabled() ? next() : res.status(404).json({ error: 'Not found.' }));
   app.use('/api/platform', onlyPlatform);
 
   const requireOwner = (req, res, next) => (req.session.ownerId ? next() : res.status(401).json({ error: 'Please log in.' }));

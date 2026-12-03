@@ -151,7 +151,11 @@ function storeUrl(req, slug) {
 
 // Where the platform page lives, as seen from a store: the same host in path mode, otherwise the platform
 // domain (keeping the port, so it also works on localhost).
+// The owner sign-up / login platform is OFF unless PLATFORM_ENABLED=1 (then /platform.html and /api/platform exist).
+const platformEnabled = () => process.env.PLATFORM_ENABLED === '1';
+
 function platformUrl(req) {
+  if (!platformEnabled()) return '';
   if (pathMode() || !platformDomain()) return `${req.protocol}://${req.get('host')}/platform.html`;
   const port = (String(req.get('host') || '').match(/:\d+$/) || [''])[0];
   return `${req.protocol}://${platformDomain()}${port}/platform.html`;
@@ -223,6 +227,6 @@ async function saveConfig(values, id = companyId()) {
 
 module.exports = {
   runWith, currentCompany, companyId, validateSlug, slugFromName, resolveHost, forgetCompany,
-  storeUrl, platformUrl, primaryStore, platformDomain, getConfig, saveConfig, CONFIG_FIELDS, pathMode, STORE_COOKIE,
+  storeUrl, platformUrl, platformEnabled, primaryStore, platformDomain, getConfig, saveConfig, CONFIG_FIELDS, pathMode, STORE_COOKIE,
   findCompanyBySlug: (slug) => lookup('slug', slug)
 };

@@ -14,6 +14,7 @@ if (!/^(localhost|127\.0\.0\.1)$/.test(host) && process.env.ALLOW_TEST_ON_REMOTE
   console.error('Refusing to run the tests against a remote database. Point SUPABASE_DB_HOST at a local Postgres, or set ALLOW_TEST_ON_REMOTE_DB=1 for a dedicated test database.');
   process.exit(1);
 }
+process.env.PLATFORM_ENABLED = '1';
 process.env.PLATFORM_DOMAIN = 'ys.test';
 process.env.STORE_URL_MODE = 'subdomain';
 process.env.AUTH_RATE_LIMIT = '1000';
@@ -535,6 +536,14 @@ const server = http.createServer(app).listen(0, async () => {
     r = await P2.call('GET', '/api/platform/slug-check?slug=free-' + run); ok(r.status === 200 && r.json.available === true, 'the platform API stays reachable on the home page host');
     process.env.STORE_URL_MODE = 'subdomain'; process.env.PLATFORM_DOMAIN = 'ys.test'; tenant.forgetCompany();
     await query('UPDATE companies SET is_primary = false'); tenant.forgetCompany(); // leave the site without a home page, as the tests found it
+
+    // The owner platform is switched off unless PLATFORM_ENABLED=1
+    process.env.PLATFORM_ENABLED = '';
+    r = await P2.call('POST', '/api/platform/login', { email: mailA, password: 'password-A1' }); ok(r.status === 404, 'with the platform switched off, owner login does not exist');
+    r = await P2.call('POST', '/api/platform/signup', { name: 'x', email: 'nobody@example.com', password: 'password-1', confirmPassword: 'password-1' }); ok(r.status === 404, 'and nobody can sign up');
+    r = await P2.call('GET', '/api/platform/me'); ok(r.status === 404, 'and the platform API is gone');
+    r = await P2.call('GET', '/api/store'); ok(!r.json.platformUrl, 'stores are no longer told about a platform page');
+    process.env.PLATFORM_ENABLED = '1';
 
     console.log(`\nAll ${checks} checks passed.`);
   } catch (e) {

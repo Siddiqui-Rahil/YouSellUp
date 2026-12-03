@@ -21,7 +21,7 @@ const PgSessionStore = require('./_lib/pgSessionStore');
 const { getProduct, getProducts, getProductBySlug, listCatalog, listAll } = require('./_lib/catalog');
 const { sendOrderConfirmation, sendShippedEmail, verifySmtp } = require('./_lib/email');
 const { checkPincode, hasToken, verifyToken } = require('./_lib/delhivery');
-const { runWith, companyId, currentCompany, resolveHost, getConfig, saveConfig, forgetCompany, platformDomain, platformUrl, pathMode, STORE_COOKIE, findCompanyBySlug, validateSlug, CONFIG_FIELDS } = require('./_lib/tenant');
+const { runWith, companyId, currentCompany, resolveHost, getConfig, saveConfig, forgetCompany, platformDomain, platformUrl, platformEnabled, pathMode, STORE_COOKIE, findCompanyBySlug, validateSlug, CONFIG_FIELDS } = require('./_lib/tenant');
 const registerPlatform = require('./_lib/platform');
 const themes = require('./_lib/themes');
 const { FIELDS: CMS_FIELDS, BY_KEY: CMS_BY_KEY, GROUPS: CMS_GROUPS } = require('./_lib/cms');
@@ -97,7 +97,7 @@ app.get(/^\/s\/([a-z0-9-]{3,40})(\/[^?]*)?$/, ah(async (req, res) => {
   if (!pathMode()) return res.status(404).end();
   const slug = req.params[0];
   // /s/exit: stop showing this browser's remembered store and go back to the platform
-  if (slug === 'exit') { res.clearCookie(STORE_COOKIE, { path: '/' }); return res.redirect(302, '/platform.html'); }
+  if (slug === 'exit') { res.clearCookie(STORE_COOKIE, { path: '/' }); return res.redirect(302, platformEnabled() ? '/platform.html' : '/'); }
   const company = validateSlug(slug) ? null : await findCompanyBySlug(slug);
   if (!company || company.status !== 'active') {
     return res.status(404).type('html').send('<!doctype html><title>Store not found</title><p style="font-family:sans-serif;text-align:center;margin-top:30vh">Store not found.</p>');
@@ -185,7 +185,7 @@ app.get('/api/store', ah(async (req, res) => {
     if (draft) { chosen = draft; previewing = true; }
   }
   res.json({
-    platform: false, preview: !!req.preview, primary: !!req.primary, platformUrl: platformUrl(req),
+    platform: false, preview: !!req.preview, primary: !!req.primary, platformUrl: platformUrl(req) || null,
     store: {
       name: c.name, slug: c.slug,
       color: color && COLOR_RE.test(color) ? color : null,
@@ -2182,7 +2182,7 @@ app.post('/api/admin/wipe', authLimiter, requireAdmin, requireCsrf, ah(async (re
   // store this browser was remembering (path mode), then point it at the YouSellUp home page: the site's root if
   // this store was the home page (which is the platform again now), otherwise the platform page.
   const platform = platformUrl(req);
-  const redirect = wasHome ? platform.replace(/\/platform\.html$/, '/') : platform;
+  const redirect = !platform || wasHome ? (platform ? platform.replace(/\/platform\.html$/, '/') : '/') : platform;
   req.session.destroy(() => {
     res.clearCookie('ys.sid', { path: '/' });
     res.clearCookie(STORE_COOKIE, { path: '/' });
