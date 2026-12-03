@@ -171,6 +171,70 @@ const server = http.createServer(app).listen(0, async () => {
     await A.call('PUT', '/api/admin/shipping', { reduced: 11, standard: 22 });
     r = await B.call('GET', '/api/admin/shipping'); ok(r.json.reduced === 80 && r.json.standard === 120, "B keeps its own delivery charges");
 
+    section('Themes');
+    const pubA = mk(`${SA}.ys.test`), pubB = mk(`${SB}.ys.test`);
+    // theme rows of every OTHER store must be exactly as they were when this section ends (the database may hold other stores)
+    const othersThemeRows = async () => (await query("SELECT count(*)::int AS n, coalesce(max(updated_at)::text, '') AS last FROM settings WHERE key LIKE 'theme\\_%' AND company_id NOT IN (SELECT id FROM companies WHERE slug = ANY($1))", [[SA, SB]])).rows[0];
+    const othersBefore = await othersThemeRows();
+    r = await A.call('GET', '/api/admin/themes'); ok(r.status === 200 && r.json.themes.length >= 6 && r.json.published.id === 'aurora' && r.json.draft === null && r.json.previous === null && r.json.schema.accent, 'a store that never chose a theme is on the default (Aurora) with no draft or history');
+    r = await pubA.call('GET', '/api/store'); ok(r.json.theme.id === 'aurora' && r.json.theme.mode === 'dark' && r.json.theme.previewing === false && r.json.theme.fonts.every((u) => u.startsWith('https://fonts.googleapis.com/')), 'visitors get the default theme from /api/store');
+    r = await pubA.call('GET', '/api/admin/themes'); ok(r.status === 401, 'the theme admin needs a login');
+    r = await C1.call('GET', '/api/admin/themes'); ok(r.status === 403, 'a customer is not an admin');
+    for (const [label, body] of [
+      ['an unknown theme', { id: 'nope' }],
+      ['a non-hex colour', { id: 'daylight', settings: { accent: 'red' } }],
+      ['CSS smuggled into a colour', { id: 'daylight', settings: { accent: '#fff;}body{display:none' } }],
+      ['a font that is not on the list', { id: 'daylight', settings: { heading_font: 'Comic Sans' } }],
+      ['a setting that does not exist', { id: 'daylight', settings: { evil: 1 } }],
+      ['an out-of-range choice', { id: 'daylight', settings: { grid: '9' } }],
+      ['an over-long announcement', { id: 'daylight', settings: { announcement: 'x'.repeat(121) } }],
+      ['a non-boolean toggle', { id: 'daylight', settings: { show_story: 'no' } }],
+      ['no theme at all', null]
+    ]) { r = await A.call('PUT', '/api/admin/themes/draft', body); ok(r.status === 400, `rejected: ${label}`); }
+    const wrongCsrf = mk(`${SA}.ys.test`); await wrongCsrf.call('POST', '/api/login', { email: mailA, password: 'password-A1' }); wrongCsrf.setCsrf('wrong');
+    r = await wrongCsrf.call('PUT', '/api/admin/themes/draft', { id: 'daylight' }); ok(r.status === 403, 'saving a draft needs a CSRF token');
+    r = await wrongCsrf.call('POST', '/api/admin/themes/publish', { id: 'daylight' }); ok(r.status === 403, 'publishing needs a CSRF token');
+    r = await A.call('POST', '/api/admin/themes/publish', {}); ok(r.status === 400, 'publishing with no draft and no choice is refused');
+    r = await A.call('POST', '/api/admin/themes/restore'); ok(r.status === 400, 'restoring with no history is refused');
+
+    r = await A.call('PUT', '/api/admin/themes/draft', { id: 'daylight', settings: { accent: '#118844', grid: '3', announcement: '  Free delivery today  ', show_story: false, heading_font: 'Lora', radius: '' } });
+    ok(r.status === 200 && r.json.draft.id === 'daylight' && r.json.draft.settings.accent === '#118844' && r.json.draft.settings.announcement === 'Free delivery today' && r.json.draft.settings.radius === undefined && r.json.published.id === 'aurora', 'a draft is saved (cleaned up) and does not touch the live theme');
+    r = await pubA.call('GET', '/api/store'); ok(r.json.theme.id === 'aurora', 'visitors still see the live theme while a draft exists');
+    r = await pubA.call('GET', '/api/store?preview=1'); ok(r.json.theme.id === 'aurora' && r.json.theme.previewing === false, 'a visitor asking for the preview still gets the live theme');
+    r = await C1.call('GET', '/api/store?preview=1'); ok(r.json.theme.id === 'aurora', 'a logged-in customer cannot see the draft either');
+    r = await A.call('GET', '/api/store?preview=1'); ok(r.json.theme.id === 'daylight' && r.json.theme.previewing === true && r.json.theme.mode === 'light' && r.json.theme.settings.accent === '#118844' && r.json.theme.fonts.length >= 2, "the store's own admin sees the draft in preview, with its fonts");
+    r = await A.call('GET', '/api/store'); ok(r.json.theme.id === 'aurora', 'the admin sees the live theme on the normal storefront');
+    r = await B.call('GET', '/api/admin/themes'); ok(r.json.draft === null && r.json.published.id === 'aurora', "another store's admin has no draft and the default theme");
+    r = await B.call('GET', '/api/store?preview=1'); ok(r.json.theme.id === 'aurora', "another store's preview never shows A's draft");
+
+    r = await A.call('DELETE', '/api/admin/themes/draft'); ok(r.status === 200 && r.json.draft === null, 'a draft can be discarded');
+    r = await A.call('PUT', '/api/admin/themes/draft', { id: 'daylight', settings: { accent: '#118844', grid: '3', show_story: false } });
+    r = await A.call('POST', '/api/admin/themes/publish', {}); ok(r.status === 200 && r.json.published.id === 'daylight' && r.json.previous.id === 'aurora' && r.json.draft === null, 'publishing the draft makes it live, keeps Aurora as previous and clears the draft');
+    r = await pubA.call('GET', '/api/store'); ok(r.json.theme.id === 'daylight' && r.json.theme.settings.show_story === false && r.json.theme.defaults.accent === '#4f6bed', 'visitors now get the published theme and its settings');
+    r = await pubB.call('GET', '/api/store'); ok(r.json.theme.id === 'aurora', "publishing on A does not change B's storefront");
+    r = await A.call('POST', '/api/admin/themes/publish', { id: 'terra', settings: { radius: '12' } }); ok(r.json.published.id === 'terra' && r.json.previous.id === 'daylight' && r.json.previous.settings.accent === '#118844', 'publishing straight from the editor works and remembers the previous theme with its settings');
+    r = await A.call('POST', '/api/admin/themes/restore'); ok(r.status === 200 && r.json.published.id === 'daylight' && r.json.published.settings.accent === '#118844' && r.json.previous.id === 'terra', 'restore brings the previous theme back, settings included');
+    r = await A.call('POST', '/api/admin/themes/restore'); ok(r.json.published.id === 'terra' && r.json.previous.id === 'daylight', 'restore can be undone');
+    r = await B.call('POST', '/api/admin/themes/restore'); ok(r.status === 400, "B has no history to restore, whatever A did");
+
+    // a stored value that is corrupt or no longer valid must never break the storefront
+    await query("UPDATE settings SET value = '{broken' WHERE key = 'theme_published' AND company_id = (SELECT id FROM companies WHERE slug = $1)", [SA]);
+    r = await pubA.call('GET', '/api/store'); ok(r.status === 200 && r.json.theme.id === 'aurora', 'a corrupt stored theme falls back to the default instead of erroring');
+    await query("UPDATE settings SET value = $2 WHERE key = 'theme_published' AND company_id = (SELECT id FROM companies WHERE slug = $1)", [SA, JSON.stringify({ id: 'daylight', settings: { accent: 'javascript:alert(1)' } })]);
+    r = await pubA.call('GET', '/api/store'); ok(r.status === 200 && r.json.theme.id === 'aurora', 'a stored theme with an invalid setting also falls back');
+    await A.call('POST', '/api/admin/themes/publish', { id: 'aurora', settings: {} });
+    r = await pubA.call('GET', '/api/store'); ok(r.json.theme.id === 'aurora', "A is back on the default so later checks aren't affected");
+    const othersAfter = await othersThemeRows();
+    ok(othersAfter.n === othersBefore.n && othersAfter.last === othersBefore.last, "other stores' theme rows were not touched");
+
+    const rawBad = await new Promise((resolve) => {
+      const q = http.request({ port, method: 'POST', path: '/api/login', headers: { Host: `${SA}.ys.test`, 'Content-Type': 'application/json' } }, (res) => {
+        let t = ''; res.on('data', (c) => { t += c; }); res.on('end', () => resolve({ status: res.statusCode, type: res.headers['content-type'] || '', body: t }));
+      });
+      q.end('{bad json');
+    });
+    ok(rawBad.status === 400 && /json/.test(rawBad.type) && !/\sat\s/.test(rawBad.body), 'a malformed request body gets a JSON 400 with no stack trace');
+
     section('Per-store credentials');
     r = await A.call('PUT', '/api/admin/settings', { config: { razorpay_key_id: 'rzp_test_ALPHA', razorpay_key_secret: 'SECRET-ALPHA', razorpay_webhook_secret: 'WH-ALPHA' } }); ok(r.status === 200, 'A saves Razorpay keys');
     r = await A.call('GET', '/api/admin/settings'); ok(r.json.fields.razorpay_key_id.value === 'rzp_test_ALPHA' && r.json.fields.razorpay_key_secret.set && !JSON.stringify(r.json).includes('SECRET-ALPHA'), 'secrets are reported as set but never returned');

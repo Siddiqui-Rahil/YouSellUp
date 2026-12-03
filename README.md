@@ -9,6 +9,17 @@ uses the same theme and the **same database**; rows are told apart by a
 ## Look and feel
 The whole theme is dark, with glass cards and a frosted header. `js/fx.js` (loaded by `js/store.js`) adds the scroll effects: blurred colour glows that drift behind the page, sections that fade in out of a blur, a hero that blurs away as you scroll, and a pointer highlight on cards. They switch off for visitors who prefer reduced motion. A store's accent colour (admin → Site content → Branding) recolours buttons and glows.
 
+## Themes
+Each store chooses a storefront theme in **Admin → Themes**: a gallery (search, light/dark and layout filters), a live preview that uses the store's own products, a customizer, and **Save draft / Publish / Restore previous theme**.
+
+- A theme only changes presentation: colours, fonts, corner roundness, card style, products per row, banner size, which homepage sections show, and an optional announcement bar. Products, cart, checkout, orders and payments are the same code for every theme.
+- **The default theme, Aurora, is the original dark design.** A store that never picks one is unchanged.
+- Themes are built into the platform (`api/_lib/themes.js` for the list and the allowed settings, `css/style.css` "THEMES" for the styling). They are original designs: nothing is scraped, and **nothing uploaded is ever executed** (theme uploads are deliberately not supported). Every setting is validated against fixed lists on the server (hex colours, a short font list, fixed choices, text only for the announcement).
+- State per store lives in the existing `settings` table (`theme_published`, `theme_draft`, `theme_previous`), so there is no schema change and tenant isolation is the same as everything else.
+- `js/store.js` applies the published theme on every storefront page through `<html data-theme data-mode …>` and CSS variables, and remembers the last theme in `localStorage` to avoid a flash on repeat visits. The owner's preview is the real storefront in an iframe (`name="ys-preview"`) that asks `/api/store?preview=1` for the draft (honoured only for a logged-in admin of the same store) and takes live changes by `postMessage`.
+- Because the preview is an iframe, pages may be framed by their **own origin** (`X-Frame-Options: SAMEORIGIN`); no other site can frame them.
+- To add a theme: add an entry to `THEMES` in `api/_lib/themes.js` and a `html[data-theme="id"]{…}` block in the THEMES section of `css/style.css`.
+
 ## How tenancy works
 | Address | What it is |
 |---|---|

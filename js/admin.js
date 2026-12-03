@@ -301,6 +301,7 @@
         <button class="admin-tab" data-tab="order">Shop order</button>
         <button class="admin-tab" data-tab="delivery">Delivery</button>
         <button class="admin-tab" data-tab="settings">Settings</button>
+        <button class="admin-tab" data-tab="themes">Themes</button>
         <button class="admin-tab" data-tab="site">Site content</button>
         <button class="admin-tab" data-tab="activity">Activity</button>
         <button class="admin-tab" data-tab="guide">Guide</button>
@@ -312,7 +313,7 @@
 
   function renderTab() {
     root.querySelectorAll('.admin-tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
-    ({ setup: renderSetup, orders: renderOrders, inventory: renderInventory, prices: renderPrices, products: renderProducts, categories: renderCategories, order: renderOrder, delivery: renderDelivery, settings: renderSettings, site: renderSite, activity: renderActivity, guide: renderGuide })[tab]();
+    ({ setup: renderSetup, orders: renderOrders, inventory: renderInventory, prices: renderPrices, products: renderProducts, categories: renderCategories, order: renderOrder, delivery: renderDelivery, settings: renderSettings, themes: renderThemes, site: renderSite, activity: renderActivity, guide: renderGuide })[tab]();
   }
 
   const thumb = (p) => p.image
@@ -880,6 +881,271 @@
         toast(`Saved: \u20b9${saved.reduced} (MH & GJ), \u20b9${saved.standard} (other states).`);
       } catch (err) { fail(err); }
     });
+  }
+
+  // ---------- Themes ----------
+  // Pick a look for the storefront. A theme only changes presentation (colours, fonts, spacing, which
+  // homepage sections show); products, cart, checkout and orders are the same for every theme.
+  // The preview is the real storefront, with this store's own products, in an iframe: edits are sent to it
+  // live, nothing is saved until "Save draft", and nothing reaches visitors until "Publish".
+  let ts = null;                                   // server state: themes, schema, published, draft, previous
+  let edit = null;                                 // { id, settings } being customized
+  let editDirty = false;
+  const themeFilter = { q: '', mode: '', layout: '' };
+  let previewPage = '/index.html';
+  let previewDevice = 'desktop';
+
+  const themeMeta = (id) => ts.themes.find((t) => t.id === id);
+  const sameTheme = (a, b) => !!a && !!b && a.id === b.id && JSON.stringify(a.settings || {}) === JSON.stringify(b.settings || {});
+
+  async function renderThemes() {
+    const panel = $('#adminPanel');
+    panel.innerHTML = '<p class="cart-empty">Loading…</p>';
+    try { ts = await api('GET', '/api/admin/themes'); } catch (err) { panel.innerHTML = ''; return fail(err); }
+    themeGallery();
+  }
+
+  // The little storefront mock-up on each card, drawn from the theme's own colours.
+  function themeThumb(t) {
+    const p = t.preview;
+    return `<div class="theme-thumb" style="background:${esc(p.bg)}">
+      <div class="tt-bar"><i style="background:${esc(p.text)}"></i><b style="background:${esc(p.text)}"></b><b style="background:${esc(p.text)}"></b></div>
+      <div class="tt-hero" style="background:linear-gradient(135deg,${esc(p.accent)},${esc(p.surface)})"><span style="background:${esc(p.accent)}"></span></div>
+      <div class="tt-row">${[0, 1, 2].map(() => `<div style="background:${esc(p.surface)};border-color:${esc(p.text)}22"><i style="background:${esc(p.accent)}"></i><b style="background:${esc(p.text)}"></b></div>`).join('')}</div>
+    </div>`;
+  }
+
+  function themeGallery() {
+    const panel = $('#adminPanel');
+    const live = themeMeta(ts.published.id), draft = ts.draft && themeMeta(ts.draft.id);
+    const layouts = [...new Set(ts.themes.map((t) => t.layout))];
+    panel.innerHTML = `
+      <div class="admin-card">
+        <h2>Themes</h2>
+        <p class="admin-muted">Choose how your store looks. Your products, prices, cart and checkout stay exactly the same, only the design changes. Try any theme with your own products before it goes live.</p>
+        <p class="theme-status">
+          <span class="theme-pill live">Live: ${esc(live.name)}</span>
+          ${draft ? `<span class="theme-pill draft">Draft: ${esc(draft.name)} (not published)</span>` : ''}
+          ${ts.previous ? '<button type="button" class="btn-link" id="thRestore">Restore the previous theme</button>' : ''}
+        </p>
+        <div class="theme-filters">
+          <input type="search" id="thSearch" class="admin-search" placeholder="Search themes (try “dark”, “minimal”, “serif”)" value="${esc(themeFilter.q)}" aria-label="Search themes">
+          <div class="theme-chips" role="group" aria-label="Filter themes">
+            ${[['', 'All'], ['light', 'Light'], ['dark', 'Dark']].map(([v, l]) => `<button type="button" class="category-chip ${themeFilter.mode === v && !themeFilter.layout ? 'active' : ''}" data-mode="${v}">${l}</button>`).join('')}
+            ${layouts.map((l) => `<button type="button" class="category-chip ${themeFilter.layout === l ? 'active' : ''}" data-layout="${esc(l)}">${esc(l)}</button>`).join('')}
+          </div>
+        </div>
+        <div class="theme-grid" id="thGrid"></div>
+      </div>`;
+    drawThemeGrid();
+    $('#thSearch').addEventListener('input', (e) => { themeFilter.q = e.target.value; drawThemeGrid(); });
+    panel.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => { themeFilter.mode = b.dataset.mode; themeFilter.layout = ''; themeGallery(); }));
+    panel.querySelectorAll('[data-layout]').forEach((b) => b.addEventListener('click', () => { themeFilter.layout = themeFilter.layout === b.dataset.layout ? '' : b.dataset.layout; themeFilter.mode = ''; themeGallery(); }));
+    const r = $('#thRestore');
+    if (r) r.addEventListener('click', restoreTheme);
+  }
+
+  function drawThemeGrid() {
+    const q = themeFilter.q.trim().toLowerCase();
+    const list = ts.themes.filter((t) => (!themeFilter.mode || t.mode === themeFilter.mode) && (!themeFilter.layout || t.layout === themeFilter.layout)
+      && (!q || [t.name, t.layout, t.mode, t.blurb, ...t.features].join(' ').toLowerCase().includes(q)));
+    $('#thGrid').innerHTML = list.length ? list.map((t) => `
+      <article class="theme-card">
+        ${themeThumb(t)}
+        <div class="theme-card-body">
+          <h3>${esc(t.name)} ${ts.published.id === t.id ? '<span class="theme-pill live">Live</span>' : ''}${ts.draft && ts.draft.id === t.id ? '<span class="theme-pill draft">Draft</span>' : ''}</h3>
+          <p class="theme-meta">${esc(t.layout)} · ${t.mode === 'dark' ? 'Dark' : 'Light'}${t.mobile ? ' · Mobile ready' : ''}</p>
+          <p class="admin-muted">${esc(t.blurb)}</p>
+          <ul class="theme-features">${t.features.map((f) => `<li>${esc(f)}</li>`).join('')}</ul>
+          <p class="theme-license">${esc(t.license)}</p>
+          <button type="button" class="btn-small" data-open="${esc(t.id)}">Preview &amp; customize</button>
+        </div>
+      </article>`).join('') : '<p class="cart-empty">No theme matches that search. Clear the search or pick “All”.</p>';
+    $('#thGrid').querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', () => openThemeEditor(b.dataset.open)));
+  }
+
+  function openThemeEditor(id) {
+    // start from the draft if it is this theme, else from the live settings if it is this theme, else a clean slate
+    const from = ts.draft && ts.draft.id === id ? ts.draft : (ts.published.id === id ? ts.published : { id, settings: {} });
+    edit = { id, settings: JSON.parse(JSON.stringify(from.settings || {})) };
+    editDirty = false;
+    themeEditor();
+  }
+
+  // What the preview frame needs to draw the theme (it can't ask the server about unsaved edits).
+  function previewPayload() {
+    const meta = themeMeta(edit.id), s = edit.settings;
+    const fonts = [...new Set([meta.defaults.heading_font, meta.defaults.body_font, s.heading_font, s.body_font].filter(Boolean))];
+    return { id: meta.id, mode: meta.mode, settings: s, defaults: meta.defaults, fonts: fonts.map((n) => ts.fontUrls[n]).filter(Boolean) };
+  }
+  // The preview shows the storefront at a true desktop width (so it gets the desktop layout) scaled down to fit
+  // the column, or at phone width. Without this a narrow column would always show the mobile layout.
+  function fitFrame() {
+    const wrap = document.querySelector('.theme-frame-wrap'), f = $('#thFrame');
+    if (!wrap || !f) return;
+    if (previewDevice === 'mobile') {
+      wrap.style.width = '390px'; wrap.style.height = '780px';
+      f.style.width = '390px'; f.style.height = '780px'; f.style.transform = '';
+      return;
+    }
+    const k = Math.min(1, wrap.parentNode.clientWidth / 1280);
+    const h = Math.round(Math.max(560, window.innerHeight * 0.74) / k);
+    wrap.style.width = '100%'; wrap.style.height = Math.round(h * k) + 'px';
+    f.style.width = '1280px'; f.style.height = h + 'px'; f.style.transform = `scale(${k})`;
+  }
+  function pushPreview() {
+    const f = $('#thFrame');
+    if (f && f.contentWindow) f.contentWindow.postMessage({ type: 'ys-theme', theme: previewPayload() }, location.origin);
+  }
+
+  function themeEditor() {
+    const panel = $('#adminPanel');
+    const meta = themeMeta(edit.id);
+    const sch = ts.schema, s = edit.settings;
+    const liveSame = sameTheme(edit, ts.published);
+    const control = (key) => {
+      const d = sch[key], def = meta.defaults[key];
+      const id = 'th_' + key;
+      if (d.type === 'color') {
+        return `<div class="site-field"><label class="site-label" for="${id}">${esc(d.label)}</label>
+          <div class="theme-color"><input type="color" id="${id}" data-k="${key}" value="${esc(s[key] || def || '#7d5fbf')}">
+          <span class="admin-muted" data-label="${key}">${s[key] ? esc(s[key]) : 'Theme colour'}</span>
+          <button type="button" class="btn-link" data-reset="${key}" ${s[key] ? '' : 'hidden'}>Use the theme’s colour</button></div></div>`;
+      }
+      if (d.type === 'enum') {
+        const name = (v) => (d.names && d.names[v]) || v;
+        return `<div class="site-field"><label class="site-label" for="${id}">${esc(d.label)}</label>
+          <select id="${id}" data-k="${key}"><option value="">Theme default${def ? ' (' + esc(name(def)) + ')' : ''}</option>
+          ${d.options.map((o) => `<option value="${esc(o)}" ${String(s[key]) === o ? 'selected' : ''}>${esc(name(o))}</option>`).join('')}</select></div>`;
+      }
+      if (d.type === 'bool') {
+        return `<label class="admin-check"><input type="checkbox" data-k="${key}" ${s[key] === false ? '' : 'checked'}> ${esc(d.label)}</label>`;
+      }
+      return `<div class="site-field"><label class="site-label" for="${id}">${esc(d.label)}</label>
+        <input type="text" id="${id}" data-k="${key}" maxlength="${d.max}" value="${esc(s[key] || '')}" placeholder="e.g. Free delivery on orders over ₹999"></div>`;
+    };
+    const pages = [['/index.html', 'Home'], ...(products.find((p) => p.active) ? [['/products/' + products.find((p) => p.active).slug, 'A product page']] : []), ['/cart.html', 'Cart'], ['/login.html', 'Login']];
+    panel.innerHTML = `
+      <div class="theme-editor">
+        <div class="theme-controls admin-card">
+          <p><button type="button" class="btn-link" id="thBack">← All themes</button></p>
+          <h2>${esc(meta.name)}</h2>
+          <p class="theme-meta">${esc(meta.layout)} · ${meta.mode === 'dark' ? 'Dark' : 'Light'} · Mobile ready</p>
+          <div class="site-field"><label class="site-label" for="thSwitch">Theme</label>
+            <select id="thSwitch">${ts.themes.map((t) => `<option value="${esc(t.id)}" ${t.id === edit.id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select>
+            <p class="admin-muted">Switching theme clears your customizations below.</p></div>
+          <h3 class="theme-h3">Customize</h3>
+          ${['accent', 'heading_font', 'body_font', 'radius', 'card', 'grid', 'hero', 'show_story', 'show_contact', 'announcement'].map(control).join('')}
+          <p class="admin-muted">Your logo and homepage text are in <strong>Site content</strong>. They work with every theme.</p>
+          <div class="theme-actions">
+            <button type="button" class="btn-small" id="thSave" ${editDirty ? '' : 'disabled'}>Save draft</button>
+            <button type="button" class="btn-small" id="thPublish" ${liveSame && !editDirty ? 'disabled' : ''}>Publish…</button>
+          </div>
+          <p class="theme-hint" id="thHint">${editDirty ? 'You have unsaved changes.' : (liveSame ? 'This is your live theme.' : (ts.draft && ts.draft.id === edit.id ? 'Draft saved. Visitors still see your live theme.' : 'Not saved yet. Visitors still see your live theme.'))}</p>
+          <p class="theme-links">
+            ${ts.draft ? '<button type="button" class="btn-link" id="thDiscard">Discard draft</button>' : ''}
+            ${ts.previous ? '<button type="button" class="btn-link" id="thRestore">Restore the previous theme</button>' : ''}
+          </p>
+        </div>
+        <div class="theme-preview">
+          <div class="theme-preview-bar">
+            <select id="thPage" aria-label="Preview page">${pages.map(([u, l]) => `<option value="${esc(u)}" ${u === previewPage ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
+            <div class="theme-devices" role="group" aria-label="Preview size">
+              <button type="button" class="${previewDevice === 'desktop' ? 'active' : ''}" data-device="desktop">Desktop</button>
+              <button type="button" class="${previewDevice === 'mobile' ? 'active' : ''}" data-device="mobile">Mobile</button>
+            </div>
+          </div>
+          <div class="theme-frame-wrap ${previewDevice}">
+            <iframe id="thFrame" name="ys-preview" src="${esc(previewPage)}" title="Store preview" loading="eager"></iframe>
+          </div>
+          <p class="admin-muted">This is your real store with your own products. Nothing here is live until you publish.</p>
+        </div>
+      </div>`;
+
+    const frame = $('#thFrame');
+    frame.addEventListener('load', () => { pushPreview(); setTimeout(pushPreview, 700); });
+    fitFrame();
+    if (!window.ffThemeResize) { window.ffThemeResize = true; window.addEventListener('resize', () => fitFrame()); }
+
+    const changed = () => {
+      editDirty = true;
+      $('#thSave').disabled = false; $('#thPublish').disabled = false;
+      $('#thHint').textContent = 'You have unsaved changes.';
+      pushPreview();
+    };
+    panel.querySelectorAll('[data-k]').forEach((el) => {
+      const key = el.dataset.k;
+      const apply = () => {
+        if (el.type === 'checkbox') { if (el.checked) delete edit.settings[key]; else edit.settings[key] = false; }
+        else if (el.value === '') delete edit.settings[key];
+        else edit.settings[key] = el.value;
+        if (el.type === 'color') {
+          panel.querySelector(`[data-label="${key}"]`).textContent = edit.settings[key] || 'Theme colour';
+          panel.querySelector(`[data-reset="${key}"]`).hidden = !edit.settings[key];
+        }
+        changed();
+      };
+      el.addEventListener(el.tagName === 'INPUT' && (el.type === 'text' || el.type === 'color') ? 'input' : 'change', apply);
+    });
+    panel.querySelectorAll('[data-reset]').forEach((b) => b.addEventListener('click', () => {
+      const key = b.dataset.reset;
+      delete edit.settings[key];
+      const input = panel.querySelector(`[data-k="${key}"]`);
+      input.value = meta.defaults[key] || '#7d5fbf';
+      panel.querySelector(`[data-label="${key}"]`).textContent = 'Theme colour';
+      b.hidden = true;
+      changed();
+    }));
+    $('#thSwitch').addEventListener('change', (e) => { edit = { id: e.target.value, settings: {} }; editDirty = true; themeEditor(); });
+    $('#thPage').addEventListener('change', (e) => { previewPage = e.target.value; frame.src = previewPage; });
+    panel.querySelectorAll('[data-device]').forEach((b) => b.addEventListener('click', () => {
+      previewDevice = b.dataset.device;
+      panel.querySelectorAll('[data-device]').forEach((x) => x.classList.toggle('active', x === b));
+      panel.querySelector('.theme-frame-wrap').className = 'theme-frame-wrap ' + previewDevice;
+      fitFrame();
+    }));
+    $('#thBack').addEventListener('click', () => { if (editDirty && !confirm('You have unsaved changes. Leave without saving?')) return; themeGallery(); });
+    $('#thSave').addEventListener('click', saveThemeDraft);
+    $('#thPublish').addEventListener('click', publishTheme);
+    const d = $('#thDiscard'); if (d) d.addEventListener('click', discardThemeDraft);
+    const r = $('#thRestore'); if (r) r.addEventListener('click', restoreTheme);
+  }
+
+  async function saveThemeDraft() {
+    try {
+      ts = await api('PUT', '/api/admin/themes/draft', { id: edit.id, settings: edit.settings });
+      editDirty = false; toast('Draft saved. Your live store has not changed.');
+      themeEditor();
+    } catch (err) { fail(err); }
+  }
+
+  async function publishTheme() {
+    const meta = themeMeta(edit.id), live = themeMeta(ts.published.id);
+    if (!confirm(`Publish “${meta.name}” to your live store?\n\nEvery visitor will see it straight away. Your products, prices, cart and checkout don’t change, and you can restore “${live.name}” afterwards.`)) return;
+    try {
+      ts = await api('POST', '/api/admin/themes/publish', { id: edit.id, settings: edit.settings });
+      editDirty = false; toast(`${meta.name} is now live.`);
+      themeEditor();
+    } catch (err) { fail(err); }
+  }
+
+  async function discardThemeDraft() {
+    if (!confirm('Discard your saved draft? Your live store is not affected.')) return;
+    try {
+      ts = await api('DELETE', '/api/admin/themes/draft');
+      edit = { id: ts.published.id, settings: JSON.parse(JSON.stringify(ts.published.settings || {})) }; editDirty = false;
+      toast('Draft discarded.'); themeEditor();
+    } catch (err) { fail(err); }
+  }
+
+  async function restoreTheme() {
+    const prev = themeMeta(ts.previous.id), live = themeMeta(ts.published.id);
+    if (!confirm(`Restore “${prev.name}”?\n\nIt replaces “${live.name}” on your live store right away. “${live.name}” is kept, so you can switch back.`)) return;
+    try {
+      ts = await api('POST', '/api/admin/themes/restore');
+      toast(`${prev.name} is live again.`);
+      if (edit) { edit = { id: ts.published.id, settings: JSON.parse(JSON.stringify(ts.published.settings || {})) }; editDirty = false; themeEditor(); } else themeGallery();
+    } catch (err) { fail(err); }
   }
 
   // ---------- Get started: a checklist for a new store ----------

@@ -23,6 +23,7 @@ const { sendOrderConfirmation, sendShippedEmail } = require('./_lib/email');
 const { checkPincode, hasToken } = require('./_lib/delhivery');
 const { runWith, companyId, currentCompany, resolveHost, getConfig, saveConfig, forgetCompany, platformDomain, pathMode, STORE_COOKIE, findCompanyBySlug, validateSlug, CONFIG_FIELDS } = require('./_lib/tenant');
 const registerPlatform = require('./_lib/platform');
+const themes = require('./_lib/themes');
 const { FIELDS: CMS_FIELDS, BY_KEY: CMS_BY_KEY } = require('./_lib/cms');
 const { shippingForStateCode, getShippingCharges, saveShippingCharges, MAX_CHARGE } = require('./_lib/shipping');
 const Razorpay = require('razorpay');
@@ -160,17 +161,28 @@ app.get('/api/store', ah(async (req, res) => {
   if (req.platformHost) return res.json({ platform: true });
   const c = currentCompany();
   // Branding every page needs straight away: the accent colour and the logo.
-  const { rows } = await query(
-    "SELECT key, value, (image_data IS NOT NULL) AS has_image, version FROM site_content WHERE company_id = $1 AND key IN ('brand_color', 'logo_image')", [c.id]);
+  const [{ rows }, themeRows] = await Promise.all([
+    query("SELECT key, value, (image_data IS NOT NULL) AS has_image, version FROM site_content WHERE company_id = $1 AND key IN ('brand_color', 'logo_image')", [c.id]),
+    query("SELECT key, value FROM settings WHERE company_id = $1 AND key IN ('theme_published', 'theme_draft')", [c.id])
+  ]);
   const color = (rows.find((r) => r.key === 'brand_color') || {}).value;
   const logo = rows.find((r) => r.key === 'logo_image' && r.has_image);
+  // The theme: the published one. A logged-in admin of THIS store previewing (?preview=1) sees their draft instead.
+  const saved = (k) => { const r = themeRows.rows.find((x) => x.key === k); try { return r ? JSON.parse(r.value) : null; } catch { return null; } };
+  let chosen = saved('theme_published');
+  let previewing = false;
+  if (req.query.preview === '1' && await isStoreAdmin(req)) {
+    const draft = saved('theme_draft');
+    if (draft) { chosen = draft; previewing = true; }
+  }
   res.json({
     platform: false, preview: !!req.preview,
     store: {
       name: c.name, slug: c.slug,
       color: color && COLOR_RE.test(color) ? color : null,
       logo: logo ? `/api/site-image/logo_image?v=${logo.version}&s=${c.slug}` : null
-    }
+    },
+    theme: { ...themes.forStorefront(chosen), previewing }
   });
 }));
 
@@ -1935,6 +1947,77 @@ app.put('/api/admin/shipping', requireAdmin, requireCsrf, ah(async (req, res) =>
   res.json(out);
 }));
 
+// ---- Themes (admin → Themes) ----
+// A store has a published theme (what visitors see), an optional draft (what the owner is
+// working on, visible only to them in preview) and the previous published theme (so a
+// publish can be undone). All three are plain JSON in this store's `settings` rows; a theme
+// only changes presentation, so nothing about products, cart, checkout or orders is involved.
+async function isStoreAdmin(req) {
+  if (!req.session || !req.session.userId) return false;
+  const { rows } = await query('SELECT is_admin FROM users WHERE id = $1 AND company_id = $2', [req.session.userId, companyId()]);
+  return !!(rows[0] && rows[0].is_admin);
+}
+async function readThemes() {
+  const { rows } = await query("SELECT key, value, updated_at FROM settings WHERE company_id = $1 AND key IN ('theme_published', 'theme_draft', 'theme_previous')", [companyId()]);
+  const get = (k) => {
+    const r = rows.find((x) => x.key === k);
+    if (!r) return null;
+    try { const v = themes.cleanTheme(JSON.parse(r.value)).value; return v ? { ...v, at: r.updated_at } : null; } catch { return null; }
+  };
+  return { published: get('theme_published') || { id: themes.DEFAULT_THEME, settings: {}, at: null }, draft: get('theme_draft'), previous: get('theme_previous') };
+}
+async function writeTheme(key, theme) {
+  await query(`INSERT INTO settings (company_id, key, value) VALUES ($1, $2, $3)
+    ON CONFLICT (company_id, key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`, [companyId(), key, JSON.stringify({ id: theme.id, settings: theme.settings })]);
+}
+const dropTheme = (key) => query('DELETE FROM settings WHERE company_id = $1 AND key = $2', [companyId(), key]);
+const themeState = async () => ({ ...(await readThemes()), themes: themes.publicThemes(), schema: themes.SCHEMA, fontUrls: themes.fontUrls() });
+
+app.get('/api/admin/themes', requireAdmin, ah(async (req, res) => { res.json(await themeState()); }));
+
+// Save what the owner is working on. Visible only to them (in preview); the live store is untouched.
+app.put('/api/admin/themes/draft', requireAdmin, requireCsrf, ah(async (req, res) => {
+  const t = themes.cleanTheme(req.body);
+  if (t.error) return bad(res, t.error);
+  await writeTheme('theme_draft', t.value);
+  res.json(await themeState());
+}));
+
+app.delete('/api/admin/themes/draft', requireAdmin, requireCsrf, ah(async (req, res) => {
+  await dropTheme('theme_draft');
+  res.json(await themeState());
+}));
+
+// Make a theme live for every visitor. Publishes the theme in the request body if there is one,
+// otherwise the saved draft. The theme that was live becomes "previous" so it can be restored.
+app.post('/api/admin/themes/publish', requireAdmin, requireCsrf, ah(async (req, res) => {
+  const body = req.body || {};
+  const current = await readThemes();
+  let next;
+  if (body.id !== undefined) {
+    const t = themes.cleanTheme(body);
+    if (t.error) return bad(res, t.error);
+    next = t.value;
+  } else if (current.draft) {
+    next = { id: current.draft.id, settings: current.draft.settings };
+  } else {
+    return bad(res, 'There is no draft to publish. Pick a theme first.');
+  }
+  await writeTheme('theme_previous', { id: current.published.id, settings: current.published.settings });
+  await writeTheme('theme_published', next);
+  await dropTheme('theme_draft');
+  res.json(await themeState());
+}));
+
+// Go back to the theme that was live before the last publish (and keep the one being replaced, so it can be undone too).
+app.post('/api/admin/themes/restore', requireAdmin, requireCsrf, ah(async (req, res) => {
+  const current = await readThemes();
+  if (!current.previous) return bad(res, 'There is no earlier theme to restore.');
+  await writeTheme('theme_published', { id: current.previous.id, settings: current.previous.settings });
+  await writeTheme('theme_previous', { id: current.published.id, settings: current.published.settings });
+  res.json(await themeState());
+}));
+
 // ---- "Get your store live" checklist (admin → Get started) ----
 app.get('/api/admin/setup', requireAdmin, ah(async (req, res) => {
   const cid = companyId();
@@ -2177,6 +2260,17 @@ async function backfillPayments() {
   }
   return out;
 }
+
+// Last resort for anything the routes didn't answer themselves. The API always speaks JSON:
+// a malformed or oversized request body is the caller's mistake (400/413), anything else is ours (500),
+// and neither ever shows a stack trace.
+app.use((err, req, res, next) => {
+  if (res.headersSent) return next(err);
+  if (err && err.type === 'entity.parse.failed') return res.status(400).json({ error: 'That request could not be read. Please try again.' });
+  if (err && err.type === 'entity.too.large') return res.status(413).json({ error: 'That upload is too large.' });
+  console.error(err);
+  res.status(500).json({ error: 'Something went wrong. Please try again.' });
+});
 
 module.exports = app;
 module.exports.backfillPayments = backfillPayments;
