@@ -2017,7 +2017,7 @@ const themeState = async () => ({ ...(await readThemes()), themes: themes.public
 
 // Homepage layout (Admin → Homepage content): which parts of the homepage show. These are theme settings, but they are
 // saved straight to the live theme (and to the draft too, if there is one) without touching the "previous theme" history.
-const LAYOUT_KEYS = ['hero', 'hero_dim', 'slideshow', 'hero_text', 'hero_link', 'show_categories', 'cat_format', 'cat_place', 'story_pos', 'show_shop_heading', 'show_story', 'show_contact', 'tiles', 'order'];
+const LAYOUT_KEYS = ['hero', 'hero_dim', 'slideshow', 'hero_text', 'hero_link', 'show_categories', 'cat_format', 'cat_place', 'story_pos', 'show_shop_heading', 'show_story', 'show_contact', 'grid', 'grid_mobile', 'tiles', 'order'];
 const layoutView = (published) => themes.forStorefront({ id: published.id, settings: published.settings });
 app.get('/api/admin/layout', requireAdmin, ah(async (req, res) => {
   const { published } = await readThemes();

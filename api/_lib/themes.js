@@ -34,28 +34,28 @@ const THEMES = [
     blurb: 'Dark, glassy and glowing. The original look of the platform.',
     features: ['Frosted header', 'Scroll glow effects', 'Glass product cards'],
     preview: { bg: '#0a0911', surface: '#1b1830', text: '#ece8f7', accent: '#7d5fbf' },
-    defaults: { accent: '#7d5fbf', heading_font: 'Playfair Display', body_font: 'Poppins', radius: '0', card: 'glass', hero: 'full', grid: '' }
+    defaults: { accent: '#7d5fbf', heading_font: 'Playfair Display', body_font: 'Poppins', radius: '0', card: 'glass', hero: 'full', grid: '4' }
   },
   {
     id: 'daylight', name: 'Daylight', layout: 'Clean grid', mode: 'light',
     blurb: 'Bright, airy and easy to read. Works for almost any product.',
     features: ['Light background', 'Soft shadows', 'Rounded cards'],
     preview: { bg: '#fafaf8', surface: '#ffffff', text: '#1d2230', accent: '#4f6bed' },
-    defaults: { accent: '#4f6bed', heading_font: 'Inter', body_font: 'Inter', radius: '12', card: 'glass', hero: 'full', grid: '' }
+    defaults: { accent: '#4f6bed', heading_font: 'Inter', body_font: 'Inter', radius: '12', card: 'glass', hero: 'full', grid: '4' }
   },
   {
     id: 'boutique', name: 'Boutique', layout: 'Editorial', mode: 'light',
     blurb: 'Warm cream and elegant serif type, made for fashion and gifts.',
     features: ['Serif headings', 'Tall product photos', 'Flat, borderless cards'],
     preview: { bg: '#f6f0e6', surface: '#fffaf1', text: '#2c2420', accent: '#9a6b4f' },
-    defaults: { accent: '#9a6b4f', heading_font: 'Cormorant Garamond', body_font: 'Poppins', radius: '0', card: 'flat', hero: 'full', grid: '3' }
+    defaults: { accent: '#9a6b4f', heading_font: 'Cormorant Garamond', body_font: 'Poppins', radius: '0', card: 'flat', hero: 'full', grid: '4' }
   },
   {
     id: 'neon', name: 'Neon', layout: 'Bold', mode: 'dark',
     blurb: 'Near-black with a vivid accent and heavy outlines. Loud and modern.',
     features: ['High contrast', 'Heavy outlines', 'Uppercase headings'],
     preview: { bg: '#05050a', surface: '#0f0f18', text: '#f4f4f8', accent: '#00e5a8' },
-    defaults: { accent: '#00e5a8', heading_font: 'Space Grotesk', body_font: 'Space Grotesk', radius: '0', card: 'outline', hero: 'full', grid: '' }
+    defaults: { accent: '#00e5a8', heading_font: 'Space Grotesk', body_font: 'Space Grotesk', radius: '0', card: 'outline', hero: 'full', grid: '4' }
   },
   {
     id: 'mono', name: 'Mono', layout: 'Minimal', mode: 'light',
@@ -69,21 +69,21 @@ const THEMES = [
     blurb: 'Earthy, warm and rounded. Good for food, home and handmade goods.',
     features: ['Earth tones', 'Very rounded cards', 'Friendly type'],
     preview: { bg: '#f4ede4', surface: '#fbf7f1', text: '#33261c', accent: '#c2653a' },
-    defaults: { accent: '#c2653a', heading_font: 'Lora', body_font: 'DM Sans', radius: '20', card: 'glass', hero: 'full', grid: '3' }
+    defaults: { accent: '#c2653a', heading_font: 'Lora', body_font: 'DM Sans', radius: '20', card: 'glass', hero: 'full', grid: '4' }
   },
   {
     id: 'midnight', name: 'Midnight', layout: 'Luxe', mode: 'dark',
     blurb: 'Deep navy with a gold accent and serif type. Feels premium: jewellery, watches, fine goods.',
     features: ['Navy and gold', 'Elegant serif headings', 'Slim outlined cards'],
     preview: { bg: '#0b1020', surface: '#141b33', text: '#eef0f7', accent: '#d4a85a' },
-    defaults: { accent: '#d4a85a', heading_font: 'Cormorant Garamond', body_font: 'Montserrat', radius: '0', card: 'outline', hero: 'full', grid: '3' }
+    defaults: { accent: '#d4a85a', heading_font: 'Cormorant Garamond', body_font: 'Montserrat', radius: '0', card: 'outline', hero: 'full', grid: '4' }
   },
   {
     id: 'bloom', name: 'Bloom', layout: 'Soft & pretty', mode: 'light',
     blurb: 'Blush pink, rounded and gentle. A natural fit for beauty, self-care and gifts.',
     features: ['Blush pink palette', 'Pill-shaped corners', 'Soft shadows'],
     preview: { bg: '#fff5f7', surface: '#ffffff', text: '#3b2530', accent: '#e0567d' },
-    defaults: { accent: '#e0567d', heading_font: 'Nunito', body_font: 'Nunito', radius: '20', card: 'glass', hero: 'full', grid: '3' }
+    defaults: { accent: '#e0567d', heading_font: 'Nunito', body_font: 'Nunito', radius: '20', card: 'glass', hero: 'full', grid: '4' }
   },
   {
     id: 'fresh', name: 'Fresh', layout: 'Friendly shop', mode: 'light',
@@ -104,14 +104,14 @@ const THEMES = [
     blurb: 'Dark plum with a glowing orange-pink accent. Energetic, made for streetwear and food.',
     features: ['Warm dark background', 'Glowing accent', 'Rounded cards'],
     preview: { bg: '#1a0f1c', surface: '#2a1830', text: '#fbeee8', accent: '#ff7a45' },
-    defaults: { accent: '#ff7a45', heading_font: 'Outfit', body_font: 'Outfit', radius: '12', card: 'glass', hero: 'full', grid: '' }
+    defaults: { accent: '#ff7a45', heading_font: 'Outfit', body_font: 'Outfit', radius: '12', card: 'glass', hero: 'full', grid: '4' }
   },
   {
     id: 'pop', name: 'Pop', layout: 'Playful', mode: 'light',
     blurb: 'Sunny yellow, thick black outlines and chunky shadows. Fun, loud, impossible to miss.',
     features: ['Thick black outlines', 'Hard offset shadows', 'Chunky buttons'],
     preview: { bg: '#fff7d6', surface: '#ffffff', text: '#111111', accent: '#ff5a36' },
-    defaults: { accent: '#ff5a36', heading_font: 'Space Grotesk', body_font: 'Space Grotesk', radius: '0', card: 'outline', hero: 'full', grid: '3' }
+    defaults: { accent: '#ff5a36', heading_font: 'Space Grotesk', body_font: 'Space Grotesk', radius: '0', card: 'outline', hero: 'full', grid: '4' }
   }
 ];
 const BY_ID = new Map(THEMES.map((t) => [t.id, t]));
@@ -123,7 +123,8 @@ const SCHEMA = {
   body_font:     { type: 'enum',   label: 'Body font',    options: Object.keys(FONTS) },
   radius:        { type: 'enum',   label: 'Corner roundness', options: ['0', '4', '12', '20'], names: { 0: 'Square', 4: 'Slight', 12: 'Rounded', 20: 'Very rounded' } },
   card:          { type: 'enum',   label: 'Product card style', options: ['glass', 'flat', 'outline'], names: { glass: 'Filled', flat: 'Flat', outline: 'Outlined' } },
-  grid:          { type: 'enum',   label: 'Products per row (desktop)', options: ['2', '3', '4'] },
+  grid:          { type: 'enum',   label: 'Products per row on desktop', options: ['1', '2', '3', '4'] },
+  grid_mobile:   { type: 'enum',   label: 'Products per row on phones', options: ['1', '2', '3', '4'] },
   hero:          { type: 'enum',   label: 'Top of the homepage', options: ['full', 'compact', 'hidden', 'categories'], names: { full: 'Big banner', compact: 'Short banner', hidden: 'Nothing (products first)', categories: 'Category tiles instead of a banner' } },
   cat_format:    { type: 'enum',   label: 'How categories look', options: ['chips', 'tiles', 'circles', 'dropdown'], names: { chips: 'Buttons', tiles: 'Picture tiles', circles: 'Round pictures', dropdown: 'Dropdown list' } },
   cat_place:     { type: 'enum',   label: 'Where categories go', options: ['top', 'shop', 'bottom'], names: { top: 'Below the banner', shop: 'Above the products', bottom: 'Below the products' } },

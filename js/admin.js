@@ -1177,7 +1177,7 @@
           <h3 class="theme-h3">Customize</h3>
           ${[['Colours and fonts', ['accent', 'heading_font', 'body_font']],
              ['Announcement', ['announcement']],
-             ['Products', ['grid', 'card', 'radius', 'show_badges']]].map(([h, keys]) => `<h4 class="theme-h4">${h}</h4>${keys.map(control).join('')}`).join('')}
+             ['Products', ['card', 'radius', 'show_badges']]].map(([h, keys]) => `<h4 class="theme-h4">${h}</h4>${keys.map(control).join('')}`).join('')}
           <p class="admin-muted">The banner, categories and the order of your homepage sections are in <strong>Store Design</strong>. Banner pictures are in <strong>Homepage content</strong>.</p>
           <p class="admin-muted">Your logo and homepage text are in <strong>Site content</strong>. They work with every theme.</p>
           <div class="theme-actions">
@@ -1672,7 +1672,7 @@
     let layout;
     try { layout = await api('GET', '/api/admin/layout'); } catch (err) { panel.innerHTML = ''; return fail(err); }
     const defaults = layout.theme.defaults || {};
-    const KEYS = ['hero', 'hero_dim', 'slideshow', 'hero_text', 'hero_link', 'show_categories', 'cat_format', 'cat_place', 'story_pos', 'show_shop_heading', 'show_story', 'show_contact'];
+    const KEYS = ['hero', 'hero_dim', 'slideshow', 'hero_text', 'hero_link', 'show_categories', 'cat_format', 'cat_place', 'story_pos', 'show_shop_heading', 'show_story', 'show_contact', 'grid', 'grid_mobile'];
     const lay = { ...(layout.theme.settings || {}) };
     // older stores used hero "categories", tiles and order: show them as the new choices (they are replaced when saved)
     if (lay.hero === 'categories') { lay.hero = 'hidden'; if (!lay.cat_format) { lay.cat_format = 'tiles'; lay.cat_place = lay.cat_place || 'top'; } }
@@ -1682,7 +1682,8 @@
 
     const get = {
       hero: () => lay.hero || defaults.hero || 'full', cat_format: () => lay.cat_format || 'chips', cat_place: () => lay.cat_place || 'shop',
-      story_pos: () => lay.story_pos || 'above', hero_dim: () => lay.hero_dim || ''
+      story_pos: () => lay.story_pos || 'above', hero_dim: () => lay.hero_dim || '',
+      grid: () => lay.grid || defaults.grid || '4', grid_mobile: () => lay.grid_mobile || '2'
     };
     const on = (k) => lay[k] !== false;
     const opt = (group, v, title, desc, pic) => `<button type="button" class="lay-opt" role="radio" data-lay="${group}" data-v="${v}"><span class="lay-pic lp-${group}-${v}">${pic}</span><b>${title}</b><small>${desc}</small></button>`;
@@ -1733,7 +1734,19 @@
           </div>
         </div></section>
 
-      <section class="st-card hc-card"><div class="st-head"><span class="st-icon hc-num">3</span><div class="st-title"><h2>Sections</h2><p>Where “About us” goes, and which parts of the page show.</p></div></div>
+      <section class="st-card hc-card"><div class="st-head"><span class="st-icon hc-num">3</span><div class="st-title"><h2>Products per row</h2><p>How many products sit side by side in your shop. Phones usually look best with 2.</p></div></div>
+        <div class="st-body">
+          <h3 class="theme-h4">On phones</h3>
+          <div class="lay-opts" role="radiogroup" aria-label="Products per row on phones">
+            ${[1, 2, 3, 4].map((n) => opt('grid_mobile', String(n), n + (n === 1 ? ' product' : ' products'), n === 2 ? 'Side by side (the usual choice).' : n === 1 ? 'One big product at a time.' : n === 3 ? 'Smaller cards, more at a glance.' : 'Very small cards.', row(n))).join('')}
+          </div>
+          <h3 class="theme-h4">On computers</h3>
+          <div class="lay-opts" role="radiogroup" aria-label="Products per row on computers">
+            ${[1, 2, 3, 4].map((n) => opt('grid', String(n), n + (n === 1 ? ' product' : ' products'), n === 4 ? 'The usual choice.' : n === 1 ? 'One big product per row.' : 'Per row.', row(n))).join('')}
+          </div>
+        </div></section>
+
+      <section class="st-card hc-card"><div class="st-head"><span class="st-icon hc-num">4</span><div class="st-title"><h2>Sections</h2><p>Where “About us” goes, and which parts of the page show.</p></div></div>
         <div class="st-body">
           <h3 class="theme-h4">Where “About us” goes</h3>
           <div class="lay-opts" role="radiogroup" aria-label="About us placement">

@@ -968,6 +968,7 @@ html[data-card="flat"] .product-card{background:transparent; border-color:transp
 html[data-card="outline"] .product-card{background:transparent; border:2px solid var(--ink); -webkit-backdrop-filter:none; backdrop-filter:none;}
 html[data-card="glass"] .product-card{background:var(--surface); border:1px solid var(--line);}
 @media (min-width:900px){
+  html[data-grid="1"] .plp-grid{grid-template-columns:minmax(0,1fr); max-width:520px;}
   html[data-grid="2"] .plp-grid{grid-template-columns:repeat(2,minmax(0,1fr));}
   html[data-grid="3"] .plp-grid{grid-template-columns:repeat(3,minmax(0,1fr));}
   html[data-grid="4"] .plp-grid{grid-template-columns:repeat(4,minmax(0,1fr)); gap:26px;}
@@ -1450,8 +1451,7 @@ img,video,svg{max-width:100%;}
 /* ---- categories: four formats, three places ---- */
 footer#siteFooter{margin-top:0; padding:30px 6%; text-align:center; background:var(--contact-b,#18130f);}
 .category-bar.cat-fmt-tiles{display:grid; grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr)); gap:16px; justify-content:stretch;}
-.category-bar.cat-fmt-circles{flex-wrap:nowrap; justify-content:flex-start; overflow-x:auto; gap:22px; padding:6px 4px 12px; -webkit-overflow-scrolling:touch; scrollbar-width:thin;}
-@media (min-width:900px){.category-bar.cat-fmt-circles{justify-content:center;}}
+.category-bar.cat-fmt-circles{flex-wrap:wrap; justify-content:center; gap:16px 22px; padding:6px 4px 12px;}
 .cat-circle{flex:none; width:96px; display:flex; flex-direction:column; align-items:center; gap:8px; text-decoration:none; color:var(--ink); font-size:.8rem; text-align:center;}
 .cat-circle-img{width:84px; height:84px; border-radius:50%; overflow:hidden; border:2px solid var(--line); background:var(--surface-2,rgba(128,128,128,.2)); transition:border-color .2s ease, transform .25s ease;}
 .cat-circle-img img{width:100%; height:100%; object-fit:cover; display:block;}
@@ -1494,3 +1494,30 @@ html[data-cats="off"] #categoryBar{display:none;}
 .lay-pic .lp-chips i{background:var(--rust); height:9px;}
 .lay-pic .lp-circles i{background:var(--rust); height:14px; flex:none;}
 .lay-pic .lp-row i.t{background:var(--rust);}
+
+/* Products per row on phones: 2 by default, 1 to 4 by the store's choice (data-gridm). */
+@media (max-width:640px){
+  .plp-grid{grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px;}
+  html[data-gridm="1"] .plp-grid{grid-template-columns:minmax(0,1fr); gap:16px;}
+  html[data-gridm="3"] .plp-grid{grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px;}
+  html[data-gridm="4"] .plp-grid{grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px;}
+  html[data-gridm="2"] .product-info h3,html:not([data-gridm]) .product-info h3{font-size:.92rem;}
+  html[data-gridm="3"] .product-info,html[data-gridm="4"] .product-info{padding:7px !important;}
+  html[data-gridm="3"] .product-info h3{font-size:.76rem !important; margin-bottom:3px !important;}
+  html[data-gridm="4"] .product-info h3{font-size:.64rem !important; margin-bottom:2px !important; overflow-wrap:anywhere !important;}
+  html[data-gridm="3"] .product-price{font-size:.78rem !important; margin-bottom:6px !important;}
+  html[data-gridm="4"] .product-price{font-size:.66rem !important; margin-bottom:4px !important;}
+  html[data-gridm="3"] .product-info .btn,html[data-gridm="4"] .product-info .btn{font-size:.62rem !important; padding:6px 2px !important; letter-spacing:0 !important;}
+  html[data-gridm="4"] .product-info .btn{font-size:.52rem !important;}
+  html[data-gridm="3"] .in-stock-badge,html[data-gridm="3"] .sold-out-badge,html[data-gridm="4"] .in-stock-badge,html[data-gridm="4"] .sold-out-badge{top:5px; left:5px; right:auto; font-size:.5rem; padding:2px 5px; letter-spacing:0; line-height:1.3; white-space:nowrap;}
+  html[data-gridm="3"] .product-info,html[data-gridm="4"] .product-info{padding:7px !important}
+  html[data-gridm="3"] .product-info p,html[data-gridm="4"] .product-info p{display:none;}
+}
+
+/* Round category pictures: up to 4 in a line on a phone, any extra ones wrap onto a centred line below. */
+@media (max-width:640px){
+  .category-bar.cat-fmt-circles{gap:14px 10px; padding:4px 6px 10px;}
+  .cat-circle{width:calc((100% - 42px) / 4); max-width:84px; margin:0; gap:5px; font-size:.68rem;}
+  .cat-circle-img{width:100%; height:auto; aspect-ratio:1/1;}
+  .cat-circle-name{overflow-wrap:anywhere; line-height:1.2;}
+}

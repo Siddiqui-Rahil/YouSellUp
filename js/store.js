@@ -172,7 +172,8 @@
     h.setAttribute('data-theme', theme.id);
     h.setAttribute('data-mode', theme.mode === 'light' ? 'light' : 'dark');
     setAttr('data-card', s.card || d.card);
-    setAttr('data-grid', s.grid || d.grid);
+    setAttr('data-grid', s.grid || d.grid || '4');
+    setAttr('data-gridm', s.grid_mobile || '2');
     // homepage layout: the banner, how categories look and where they go, where "About us" goes
     // (older stores used hero "categories", tiles and order; those still work)
     let heroMode = s.hero || d.hero, fmt = s.cat_format, place = s.cat_place;
