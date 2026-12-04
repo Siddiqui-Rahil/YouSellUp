@@ -147,15 +147,16 @@
   function arrangeHome(place, storyPos) {
     const $ = (id) => document.getElementById(id);
     const hero = document.querySelector('.hero'), story = $('story'), shop = $('collection'), contact = $('contact'), bar = $('categoryBar'), grid = $('plpGrid');
-    if (story && shop && contact) {
-      if (storyPos === 'below') { if (shop.nextElementSibling !== story) shop.after(story); }
-      else if (storyPos === 'end') { if (contact.nextElementSibling !== story) contact.after(story); }
-      else if (story.nextElementSibling !== shop) shop.before(story);
-    }
     if (bar && grid && hero) {
       if (place === 'top') { if (hero.nextElementSibling !== bar) hero.after(bar); }
       else if (place === 'bottom') { if (grid.nextElementSibling !== bar) grid.after(bar); }
       else if (grid.previousElementSibling !== bar) grid.before(bar);
+    }
+    if (story && shop && contact) {
+      if (storyPos === 'top' && hero) { if (hero.nextElementSibling !== story) hero.after(story); }
+      else if (storyPos === 'below') { if (shop.nextElementSibling !== story) shop.after(story); }
+      else if (storyPos === 'end') { if (contact.nextElementSibling !== story) contact.after(story); }
+      else if (story.nextElementSibling !== shop) shop.before(story);
     }
   }
 

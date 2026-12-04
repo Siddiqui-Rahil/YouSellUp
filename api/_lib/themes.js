@@ -128,7 +128,7 @@ const SCHEMA = {
   hero:          { type: 'enum',   label: 'Top of the homepage', options: ['full', 'compact', 'hidden', 'categories'], names: { full: 'Big banner', compact: 'Short banner', hidden: 'Nothing (products first)', categories: 'Category tiles instead of a banner' } },
   cat_format:    { type: 'enum',   label: 'How categories look', options: ['chips', 'tiles', 'circles', 'dropdown'], names: { chips: 'Buttons', tiles: 'Picture tiles', circles: 'Round pictures', dropdown: 'Dropdown list' } },
   cat_place:     { type: 'enum',   label: 'Where categories go', options: ['top', 'shop', 'bottom'], names: { top: 'Below the banner', shop: 'Above the products', bottom: 'Below the products' } },
-  story_pos:     { type: 'enum',   label: 'Where "About us" goes', options: ['above', 'below', 'end'], names: { above: 'Above the products', below: 'Below the products', end: 'At the very end of the page' } },
+  story_pos:     { type: 'enum',   label: 'Where "About us" goes', options: ['top', 'above', 'below', 'end'], names: { top: 'Right under the banner', above: 'Above the products', below: 'Below the products', end: 'At the very end of the page' } },
   tiles:         { type: 'enum',   label: 'Show all categories as picture tiles', options: ['yes', 'no'], names: { yes: 'Shown', no: 'Hidden' } },
   hero_dim:      { type: 'enum',   label: 'Darkness over banner pictures', options: ['none', 'light', 'medium', 'strong'], names: { none: 'None (show the picture as it is)', light: 'Light', medium: 'Medium', strong: 'Strong' } },
   slideshow:     { type: 'bool',   label: 'Fade between banner pictures' },

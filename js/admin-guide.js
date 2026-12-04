@@ -112,12 +112,62 @@ window.ffAdminGuide = [
       </ul>`
   },
   {
-    title: 'Editing the homepage text and images',
+    title: 'Store Design: banner, categories, products per row, About us',
+    html: `
+      <p>Open <strong>Design → Store Design</strong>. Click an option and the preview beside it changes. Nothing is live until you press <strong>Save store design</strong>.</p>
+      <ul>
+        <li><strong>Banner.</strong> <em>Big banner</em> shows your banner pictures full height. <em>Short banner</em> is slimmer so products show sooner. <em>No banner</em> removes it, and the page starts with categories or products.</li>
+        <li><strong>Darkness over the pictures.</strong> Makes the banner text easier to read. Pick <em>None</em> if your picture is already dark.</li>
+        <li><strong>Fade between banner pictures.</strong> On: pictures take turns. Off: only the first picture shows.</li>
+        <li><strong>Show the headline and button on the banner.</strong> Turn off for a picture-only banner.</li>
+        <li><strong>Where a click on the banner goes.</strong> Optional. Type a shop address such as <em>/?category=skincare</em>, or a full web address.</li>
+        <li><strong>Show categories on my homepage.</strong> Off hides the category block completely.</li>
+        <li><strong>How categories look.</strong> <em>Buttons</em> (small buttons in a row), <em>Picture tiles</em> (a big picture each), <em>Round pictures</em> (up to 4 in a line on a phone, extras wrap to a centred line below), <em>Dropdown list</em> (one menu, best for many categories).</li>
+        <li><strong>Where categories go.</strong> Below the banner, above the products, or below the products.</li>
+        <li><strong>Products per row.</strong> Set it separately for phones (1–4, usually 2) and computers (1–4, usually 4). Three or four on a phone make small cards.</li>
+        <li><strong>Where “About us” goes.</strong> Right under the banner, above the products, below the products, or at the very end of the page.</li>
+        <li><strong>Show or hide.</strong> Switch off the About us section, the “Our products” heading or the contact section.</li>
+      </ul>
+      <p>The words and pictures inside these sections are edited under <strong>Homepage content</strong>.</p>`
+  },
+  {
+    title: 'Themes: colours, fonts and card style',
     html: `
       <ul>
-        <li>Open <strong>Site content</strong>. Change the text and press <strong>Save text</strong>. Images save as soon as you upload them.</li>
-        <li>Clear a text box (or press <strong>Use built-in image</strong>) to go back to the original.</li>
-        <li>Use clear, well-lit photos under a few MB.</li>
+        <li>Open <strong>Design → Themes</strong> and click a theme to try it. The preview shows your own store. Use <strong>Phone</strong> to see it on a phone.</li>
+        <li><strong>Accent colour</strong> – buttons, prices and highlights.</li>
+        <li><strong>Heading font / Body font</strong> – the lettering for titles and for everything else.</li>
+        <li><strong>Announcement</strong> – one line shown above the header, for example “Free delivery this week”. Leave it empty to hide it.</li>
+        <li><strong>Product card style</strong> – Filled, Flat or Outlined.</li>
+        <li><strong>Corner roundness</strong> – from square to very round.</li>
+        <li><strong>Badges</strong> – the small “In stock” label on products.</li>
+        <li>Press <strong>Save draft</strong> to keep your changes private, and <strong>Publish</strong> to make them live. <strong>Go back</strong> restores the previous published look.</li>
+        <li>Choosing a different theme clears your customisations on the Themes page. Your Store Design choices are kept.</li>
+      </ul>`
+  },
+  {
+    title: 'Homepage content: every text and picture box',
+    html: `
+      <p>Open <strong>Design → Homepage content</strong>. A live preview sits beside the boxes. Press <strong>Save text</strong> for words; pictures save when you upload them. Clear a box to go back to the original.</p>
+      <ul>
+        <li><strong>Logo &amp; colour:</strong> <em>Logo</em> (a PNG with a clear background works best; it replaces the store name in the header), <em>Browser tab icon</em> (the tiny picture on the tab, a square image), <em>Accent colour</em>.</li>
+        <li><strong>Top banner:</strong> up to 4 <em>Banner pictures</em> (wide photos, 1600 pixels across or more), the <em>Headline</em>, <em>Sub-headline</em> and <em>Button text</em>.</li>
+        <li><strong>About us:</strong> <em>Photo</em> (square, shown in a circle), <em>Heading</em>, <em>Your story</em> and <em>Button text</em>.</li>
+        <li><strong>Shop heading:</strong> the title and sub-heading above your products.</li>
+        <li><strong>Contact &amp; footer:</strong> intro text, <em>Email address</em> (customers can click it), <em>Instagram name</em> (without the @), and the <em>Footer line</em>.</li>
+      </ul>`
+  },
+  {
+    title: 'Store settings: name, payments, delivery check and emails',
+    html: `
+      <ul>
+        <li><strong>Your store.</strong> The name customers see and your store’s web address. <em>Your own domain</em> is optional: add it, then add the DNS record your domain seller shows you.</li>
+        <li><strong>Payments (important).</strong> Customers pay into <strong>your own Razorpay account</strong>. Paste your <em>Key ID</em> and <em>Key secret</em> (Razorpay shows the secret only once, so copy it then), press <strong>Save</strong>, then <strong>Test connection</strong>. Until this works your store cannot take orders.</li>
+        <li><strong>Webhook (recommended).</strong> In Razorpay → Settings → Webhooks, add the address shown here and choose the payment events listed. Paste the secret you chose into <em>Webhook secret</em>. It confirms an order even if a customer closes the page after paying.</li>
+        <li><strong>Delivery.</strong> Connect your courier to check that a PIN code can be delivered to. Delivery prices are on the <strong>Delivery charges</strong> tab.</li>
+        <li><strong>Order emails.</strong> Customers get a confirmation and a tracking email. To send from your own address, add the email server details from your email provider (a free Brevo account works).</li>
+        <li><strong>Home page of this site.</strong> Choose which store opens on the site’s main address.</li>
+        <li><strong>Delete everything.</strong> Wipes products, photos, orders and homepage content so you can start again. Logins are kept. It asks for your store name and password first. Download a backup before you use it.</li>
       </ul>`
   },
   {

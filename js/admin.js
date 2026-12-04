@@ -1750,6 +1750,7 @@
         <div class="st-body">
           <h3 class="theme-h4">Where “About us” goes</h3>
           <div class="lay-opts" role="radiogroup" aria-label="About us placement">
+            ${opt('story_pos', 'top', 'Right under the banner', 'The first thing after the banner.', '<i class="lp-ban sm"></i><i class="lp-hl"></i>' + row(3))}
             ${opt('story_pos', 'above', 'Above the products', 'Visitors read about you first.', '<i class="lp-ban sm"></i><i class="lp-hl"></i>' + row(3))}
             ${opt('story_pos', 'below', 'Below the products', 'Products first, your story after.', '<i class="lp-ban sm"></i>' + row(3) + '<i class="lp-hl"></i>')}
             ${opt('story_pos', 'end', 'At the very end', 'After the contact section, at the bottom.', '<i class="lp-ban sm"></i>' + row(3) + '<i class="lp-bar"></i><i class="lp-hl"></i>')}
