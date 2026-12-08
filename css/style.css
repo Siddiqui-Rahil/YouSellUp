@@ -1521,3 +1521,19 @@ html[data-cats="off"] #categoryBar{display:none;}
   .cat-circle-img{width:100%; height:auto; aspect-ratio:1/1;}
   .cat-circle-name{overflow-wrap:anywhere; line-height:1.2;}
 }
+
+/* ---- Product buttons that can always be read ----
+   Some themes give every .btn dark text (for their bright filled buttons); the outlined "Add to cart" on a card has no fill,
+   so it must use the theme's normal text colour. --on-accent is the text colour that reads on the accent colour. */
+html{--on-accent:#fff;}
+html[data-theme="neon"]{--on-accent:#05050a;}
+html[data-theme="midnight"]{--on-accent:#0b1020;}
+html[data-theme="sunset"]{--on-accent:#1a0f1c;}
+html[data-theme="pop"]{--on-accent:#111;}
+html[data-theme] .product-info .btn:not(.buy-now-btn){background:transparent; color:var(--ink); border:1px solid var(--ink);}
+html[data-theme] .product-info .btn:not(.buy-now-btn):hover{background:var(--rust); border-color:var(--rust); color:var(--on-accent);}
+html[data-btn="filled"] .product-info .btn:not(.buy-now-btn){background:var(--rust); border-color:var(--rust); color:var(--on-accent);}
+html[data-btn="filled"] .product-info .btn:not(.buy-now-btn):hover{filter:brightness(1.1);}
+html[data-btn="soft"] .product-info .btn:not(.buy-now-btn){background:color-mix(in srgb, var(--rust) 20%, transparent); border-color:transparent; color:var(--ink);}
+html[data-btn="soft"] .product-info .btn:not(.buy-now-btn):hover{background:var(--rust); color:var(--on-accent);}
+html[data-buynow="off"] .product-info .card-actions .buy-now-btn{display:none;}

@@ -105,6 +105,10 @@ async function onboardingSchema() {
   await sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS utm_source TEXT`;
   await sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS utm_medium TEXT`;
   await sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS utm_campaign TEXT`;
+  await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS phone TEXT`;
+  await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS instagram TEXT`;
+  await sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS guest_instagram TEXT`;
+  await sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS details_edited_at TIMESTAMPTZ`;
 
   // One-off, only the run that adds the column: stores that already existed are live, and
   // owners that already existed predate email verification, so neither should be locked out.

@@ -37,31 +37,36 @@ const clean = (v) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : ''
 function isEmptyAddress(input) {
   if (input == null || input === '') return true;
   if (typeof input !== 'object') return false;
-  return ['line1', 'line2', 'city', 'state', 'pincode'].every((k) => !clean(input[k]));
+  return ['line1', 'line2', 'landmark', 'city', 'state', 'pincode'].every((k) => !clean(input[k]));
 }
 
-// → { value: {line1,line2,city,state,pincode} } or { error: 'message' }
+// → { value: {line1,line2,landmark,city,state,pincode} } or { error: 'message' }
 function parseAddress(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) {
     return { error: 'Please enter your address using the address fields.' };
   }
-  for (const k of ['line1', 'line2', 'city', 'state', 'pincode']) {
+  for (const k of ['line1', 'line2', 'landmark', 'city', 'state', 'pincode']) {
     if (input[k] != null && typeof input[k] !== 'string') return { error: 'Invalid address.' };
     if (CONTROL_RE.test(input[k] || '')) return { error: 'Address contains invalid characters.' };
   }
   const a = {
     line1: clean(input.line1),
     line2: clean(input.line2),
+    landmark: clean(input.landmark),
     city: clean(input.city),
     state: clean(input.state),
     pincode: clean(input.pincode)
   };
 
   if (a.line1.length < 3 || a.line1.length > 100) {
-    return { error: 'Address line 1 (house / flat / street) must be 3–100 characters.' };
+    return { error: 'Flat / room number and building must be 3–100 characters.' };
   }
-  if (a.line2.length > 100) return { error: 'Address line 2 must be at most 100 characters.' };
-  if (a.city.length < 2 || a.city.length > 60 || !CITY_RE.test(a.city)) {
+  if (a.line2.length < 3 || a.line2.length > 100) {
+    return { error: 'Lane and area must be 3–100 characters.' };
+  }
+  if (a.landmark.length < 3 || a.landmark.length > 100) return { error: 'Please enter a landmark (3–100 characters), for example "near the temple".' };
+  // The city is optional: it is filled in from the PIN code when left out (see fillState in api/index.js).
+  if (a.city && (a.city.length < 2 || a.city.length > 60 || !CITY_RE.test(a.city))) {
     return { error: 'Please enter a valid city.' };
   }
   // State is optional: it's filled in from the PIN code (see STATE_BY_CODE).
@@ -90,7 +95,8 @@ function addressParts(raw) {
 function formatAddress(raw) {
   const a = addressParts(raw);
   if (!a) return raw || '';
-  return [a.line1, a.line2, `${a.city}${a.state ? ', ' + a.state : ''} - ${a.pincode}`].filter(Boolean).join('\n');
+  const place = [a.city, a.state].filter(Boolean).join(', ');
+  return [a.line1, a.line2, a.landmark ? `Landmark: ${a.landmark}` : '', `${place}${place ? ' - ' : 'PIN '}${a.pincode}`].filter(Boolean).join('\n');
 }
 
 module.exports = { STATES, STATE_BY_CODE, isEmptyAddress, parseAddress, serializeAddress, addressParts, formatAddress };

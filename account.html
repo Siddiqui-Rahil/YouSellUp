@@ -107,6 +107,27 @@
         return;
       }
 
+      const n = data.ordersUpdated || 0, k = data.ordersSkipped || 0;
+      window.ffFlash = 'Address saved.' + (n ? ` ${n} order${n === 1 ? '' : 's'} that haven't shipped will go to it too.` : '') +
+        (k ? ` ${k} order${k === 1 ? ' has' : 's have'} a different delivery charge and ${k === 1 ? 'was' : 'were'} left as before: please contact the store to change ${k === 1 ? 'it' : 'them'}.` : '');
+      loadAccount();
+    });
+  }
+
+  function wireProfileEditor() {
+    const form = document.getElementById('profileForm'), error = document.getElementById('profileError');
+    document.getElementById('editProfileBtn').addEventListener('click', () => form.classList.toggle('show'));
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      error.classList.remove('show');
+      const res = await fetch('/api/account/profile', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': window.ffCsrfToken || '' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ name: document.getElementById('pfName').value, phone: document.getElementById('pfPhone').value, instagram: document.getElementById('pfInsta').value })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) { error.textContent = data.error || 'Could not save your details.'; error.classList.add('show'); return; }
       loadAccount();
     });
   }
@@ -133,6 +154,24 @@
       <p class="account-meta">Member since ${joined}</p>
 
       <div class="account-section">
+        <h2>My details</h2>
+        <p class="account-address-text">${ffEscapeHtml(user.name)}${user.phone ? '<br>Phone: ' + ffEscapeHtml(user.phone) : ''}${user.instagram ? '<br>Instagram: @' + ffEscapeHtml(user.instagram) : ''}</p>
+        <button type="button" class="btn-link" id="editProfileBtn">Edit my details</button>
+        <form id="profileForm" class="account-address-form">
+          <p class="auth-error" id="profileError"></p>
+          <div class="addr-fields">
+            <label for="pfName">Full name</label>
+            <input type="text" id="pfName" maxlength="100" autocomplete="name" value="${ffEscapeHtml(user.name)}">
+            <label for="pfPhone">Mobile number <span class="addr-hint">(optional — saves typing at checkout)</span></label>
+            <input type="tel" id="pfPhone" maxlength="15" inputmode="tel" autocomplete="tel" value="${ffEscapeHtml(user.phone || '')}">
+            <label for="pfInsta">Instagram username <span class="addr-hint">(optional)</span></label>
+            <input type="text" id="pfInsta" maxlength="60" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="@yourname" value="${user.instagram ? '@' + ffEscapeHtml(user.instagram) : ''}">
+          </div>
+          <button type="submit" class="btn">Save details</button>
+        </form>
+      </div>
+
+      <div class="account-section">
         <h2>Delivery Address</h2>
         ${user.address
           ? `<p class="account-address-text">${ffEscapeHtml(user.address)}</p>`
@@ -141,6 +180,7 @@
         <form id="addressForm" class="account-address-form">
           <p class="auth-error" id="addressError"></p>
           ${ffAddressFields('account', user.addressParts)}
+          <p class="st-callout" style="margin:10px 0;"><strong>Please note:</strong> your new address will be used for new orders, and for your earlier orders that haven't shipped yet. Orders that have already shipped can't be changed.</p>
           <button type="submit" class="btn">Save Address</button>
         </form>
       </div>
@@ -156,6 +196,12 @@
     `;
 
     wireAddressEditor(user);
+    wireProfileEditor();
+    if (window.ffFlash) {
+      const f = document.createElement('p');
+      f.className = 'st-callout'; f.setAttribute('role', 'status'); f.textContent = window.ffFlash; window.ffFlash = '';
+      card.prepend(f);
+    }
 
     document.getElementById('logoutBtn').addEventListener('click', async () => {
       await fetch('/api/logout', { method: 'POST', credentials: 'same-origin' });

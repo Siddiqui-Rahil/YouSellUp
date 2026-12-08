@@ -1177,7 +1177,7 @@
           <h3 class="theme-h3">Customize</h3>
           ${[['Colours and fonts', ['accent', 'heading_font', 'body_font']],
              ['Announcement', ['announcement']],
-             ['Products', ['card', 'radius', 'show_badges']]].map(([h, keys]) => `<h4 class="theme-h4">${h}</h4>${keys.map(control).join('')}`).join('')}
+             ['Products', ['card', 'btn_style', 'show_buy_now', 'radius', 'show_badges']]].map(([h, keys]) => `<h4 class="theme-h4">${h}</h4>${keys.map(control).join('')}`).join('')}
           <p class="admin-muted">The banner, categories and the order of your homepage sections are in <strong>Store Design</strong>. Banner pictures are in <strong>Homepage content</strong>.</p>
           <p class="admin-muted">Your logo and homepage text are in <strong>Site content</strong>. They work with every theme.</p>
           <div class="theme-actions">
@@ -2205,7 +2205,7 @@
               <tr><td colspan="2"><strong>Total paid</strong></td><td class="num"><strong>${rupees(o.total)}</strong></td></tr></tbody>
           </table></div>
           <p><strong>${esc(o.customerName || '')}</strong><br>
-            ${o.phone ? `Phone: ${esc(o.phone)}<br>` : ''}${o.customerEmail ? `Email: ${esc(o.customerEmail)}<br>` : ''}
+            ${o.phone ? `Phone: ${esc(o.phone)}<br>` : ''}${o.customerEmail ? `Email: ${esc(o.customerEmail)}<br>` : ''}${o.instagram ? `Instagram: <a href="https://instagram.com/${encodeURIComponent(o.instagram)}" target="_blank" rel="noopener">@${esc(o.instagram)}</a>${o.instagramOrders > 1 ? ` <span class="admin-muted">(${esc(o.instagramOrders)} orders from this account)</span>` : ''}<br>` : ''}
             <span style="white-space:pre-line">${esc(o.address)}</span></p>
           <p class="admin-muted">Payment ${esc(o.paymentId || '\u2014')}</p>
           ${o.status === 'refund_needed' ? '<p class="admin-flag">This was paid after the item sold out. Refund it in Razorpay \u2014 do not ship.</p>'

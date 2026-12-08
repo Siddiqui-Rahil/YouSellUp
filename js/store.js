@@ -195,6 +195,8 @@
     setAttr('data-shophead', s.show_shop_heading === false ? 'off' : '');
     setAttr('data-cats', s.show_categories === false ? 'off' : '');
     setAttr('data-badges', s.show_badges === false ? 'off' : '');
+    setAttr('data-btn', s.btn_style || '');
+    setAttr('data-buynow', s.show_buy_now === false ? 'off' : '');
     // where a click on the banner goes (only ever an https:// address or a path on this site)
     const hero = document.querySelector('.hero');
     const link = typeof s.hero_link === 'string' && /^(https?:\/\/[^\s"'<>`\\]+|\/[^\s"'<>`\\]*)$/.test(s.hero_link) ? s.hero_link : '';

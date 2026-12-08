@@ -32,10 +32,13 @@ const { isEmptyAddress, parseAddress, serializeAddress, addressParts, formatAddr
 // The customer doesn't pick a state: fill it in from the state Delhivery
 // reports for the PIN code (left blank if that can't be determined).
 async function fillState(value) {
-  if (value.state) return value;
+  if (value.state && value.city) return value;
   const r = await checkPincode(value.pincode);
+  const out = { ...value };
   const state = r && STATE_BY_CODE[r.stateCode];
-  return state ? { ...value, state } : value;
+  if (!out.state && state) out.state = state;
+  if (!out.city && r && r.district) out.city = r.district;
+  return out;
 }
 
 const app = express();
@@ -133,6 +136,31 @@ const makeSession = (name) => session({
 const storeSession = makeSession('ys.sid'), platformSession = makeSession('ys.platform');
 app.use((req, res, next) => (req.path.startsWith('/api/platform/') ? platformSession : storeSession)(req, res, next));
 
+// ---------- Customer details (phone, Instagram) ----------
+// Columns are added the first time a request needs them (safe to repeat; `npm run init-db` adds them too).
+let customerColumns = null;
+function ensureCustomerColumns() {
+  if (!customerColumns) {
+    customerColumns = (async () => {
+      await query('ALTER TABLE users ADD COLUMN IF NOT EXISTS phone TEXT');
+      await query('ALTER TABLE users ADD COLUMN IF NOT EXISTS instagram TEXT');
+      await query('ALTER TABLE orders ADD COLUMN IF NOT EXISTS guest_instagram TEXT');
+      await query('ALTER TABLE orders ADD COLUMN IF NOT EXISTS details_edited_at TIMESTAMPTZ');
+      await query('CREATE INDEX IF NOT EXISTS orders_instagram_idx ON orders (company_id, guest_instagram)');
+    })().catch((err) => { customerColumns = null; throw err; });
+  }
+  return customerColumns;
+}
+// An Instagram username typed as "name", "@name" or a profile link → { value } (lower case, or null) or { error }.
+function cleanInstagram(v) {
+  if (v == null || v === '') return { value: null };
+  if (typeof v !== 'string') return { error: 'Please enter a valid Instagram username, or leave it blank.' };
+  let t = v.trim().replace(/^https?:\/\/(www\.)?instagram\.com\//i, '').replace(/[/?#].*$/, '').replace(/^@/, '');
+  if (!t) return { value: null };
+  if (!/^[A-Za-z0-9._]{1,30}$/.test(t)) return { error: 'Please enter a valid Instagram username, or leave it blank.' };
+  return { value: t.toLowerCase() };
+}
+
 // ---------- Which store is this request for? ----------
 // Decided by hostname (see _lib/tenant.js). It runs after body parsing and the
 // session on purpose: AsyncLocalStorage context is lost across body-parser's
@@ -162,6 +190,7 @@ app.use(ah(async (req, res, next) => {
   req.primary = !!found.primary; // this request reached the store through the site's home page
   return runWith(company, next);
 }));
+app.use(ah(async (req, res, next) => { if (!req.platformHost && req.path.startsWith('/api/')) await ensureCustomerColumns(); next(); }));
 
 // (Image URLs carry &s=<store> only so browsers never share a cached image between two stores on one host.)
 const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
@@ -256,7 +285,7 @@ async function orderContact(order) {
 }
 
 async function findUserById(id) {
-  const { rows } = await sql`SELECT id, name, email, address, cart, is_admin, created_at FROM users WHERE company_id = ${companyId()} AND id = ${id}`;
+  const { rows } = await sql`SELECT id, name, email, address, phone, instagram, cart, is_admin, created_at FROM users WHERE company_id = ${companyId()} AND id = ${id}`;
   return rows[0] || null;
 }
 
@@ -297,6 +326,8 @@ function publicUser(row) {
     email: row.email,
     address: formatAddress(row.address),
     addressParts: addressParts(row.address),
+    phone: row.phone || '',
+    instagram: row.instagram || '',
     isAdmin: !!row.is_admin,
     createdAt: row.created_at
   };
@@ -311,6 +342,11 @@ function publicOrder(row) {
     total: row.total,                                        // what was paid: items + delivery
     address: row.address,
     phone: row.phone || null,
+    instagram: row.guest_instagram || '',
+    email: row.guest_email || '',
+    name: row.guest_name || '',
+    guest: !row.user_id,
+    canEdit: row.status === 'paid' && !row.fulfilled,
     status: row.status,
     createdAt: row.created_at
   };
@@ -642,9 +678,29 @@ app.put('/api/account/address', requireAuth, requireCsrf, ah(async (req, res) =>
   const { address } = req.body || {};
   const parsed = parseAddress(address);
   if (parsed.error) return res.status(400).json({ error: parsed.error });
-  await updateAddress(req.session.userId, serializeAddress(await fillState(parsed.value)));
+  const stored = serializeAddress(await fillState(parsed.value));
+  await updateAddress(req.session.userId, stored);
+  // Orders that have not shipped yet go to the new address too (unless the delivery charge would differ).
+  let orders = { updated: 0, skipped: 0 };
+  const d = await deliveryChargeFor(stored);
+  if (!d.error) orders = await applyAddressToOpenOrders({ userId: req.session.userId }, formatAddress(stored), d.charge, 0);
   const row = await findUserById(req.session.userId);
-  res.json({ user: publicUser(row) });
+  res.json({ user: publicUser(row), ordersUpdated: orders.updated, ordersSkipped: orders.skipped });
+}));
+
+app.put('/api/account/profile', requireAuth, requireCsrf, ah(async (req, res) => {
+  const { name, phone, instagram } = req.body || {};
+  const cleanName = typeof name === 'string' ? name.trim() : '';
+  if (!cleanName || cleanName.length > 100) return res.status(400).json({ error: 'Please enter your name.' });
+  let cleanPhone = null;
+  if (typeof phone === 'string' && phone.trim()) {
+    cleanPhone = normalizePhone(phone);
+    if (!cleanPhone) return res.status(400).json({ error: 'Please enter a valid 10-digit mobile number, or leave it blank.' });
+  }
+  const ig = cleanInstagram(instagram);
+  if (ig.error) return res.status(400).json({ error: ig.error });
+  await sql`UPDATE users SET name = ${cleanName}, phone = ${cleanPhone}, instagram = ${ig.value} WHERE id = ${req.session.userId} AND company_id = ${companyId()}`;
+  res.json({ user: publicUser(await findUserById(req.session.userId)) });
 }));
 
 // ---------- Cart ----------
@@ -739,7 +795,9 @@ async function prepareCheckout(req) {
     if (email && (!EMAIL_RE.test(email) || email.length > 254)) {
       return fail(400, { error: 'Please enter a valid email address, or leave it blank.' });
     }
-    contact = { name, email: email || null };
+    const ig = cleanInstagram(g.instagram);
+    if (ig.error) return fail(400, { error: ig.error });
+    contact = { name, email: email || null, instagram: ig.value };
   }
 
   const normalizedPhone = normalizePhone(phone);
@@ -1097,8 +1155,8 @@ app.post('/api/create-order', checkoutLimiter, requireCsrf, ah(async (req, res) 
     order = await transaction(async (tx) => {
       await reserveStock(tx, items);
       const { rows } = await tx`
-        INSERT INTO orders (company_id, user_id, guest_name, guest_email, phone, items, total, shipping, address, status, razorpay_order_id, ip)
-        VALUES (${companyId()}, ${user ? user.id : null}, ${user ? null : contact.name}, ${contact.email},
+        INSERT INTO orders (company_id, user_id, guest_name, guest_email, guest_instagram, phone, items, total, shipping, address, status, razorpay_order_id, ip)
+        VALUES (${companyId()}, ${user ? user.id : null}, ${user ? null : contact.name}, ${contact.email}, ${contact.instagram},
                 ${phone}, ${JSON.stringify(items)}, ${total}, ${shipping}, ${shippingAddress}, 'awaiting_payment', ${rzOrder.id}, ${ip})
         RETURNING id
       `;
@@ -1255,6 +1313,88 @@ app.get('/api/orders/:id', ah(async (req, res) => {
   res.json({ order: publicOrder(row) });
 }));
 
+// What delivering to a (stored) address costs, or why it can't be delivered to. → { charge } | { status, error }
+async function deliveryChargeFor(stored) {
+  let delivery = { serviceable: true, stateCode: null };
+  if (await hasToken()) {
+    delivery = await checkPincode((addressParts(stored) || {}).pincode);
+    if (!delivery) return { status: 503, error: "We couldn't verify the new delivery location just now. Please try again in a moment." };
+    if (!delivery.serviceable) return { status: 400, error: "Sorry, we can't deliver to that PIN code yet.", unserviceable: true };
+  }
+  return { charge: Number(await shippingForStateCode(delivery.stateCode)) };
+}
+// Gives the new address to the customer's other paid orders that have not shipped. `who` is { userId } or { ids }.
+// An order whose delivery charge was different stays as it was. → { updated, skipped }
+async function applyAddressToOpenOrders(who, formatted, charge, exceptId) {
+  const where = who.userId
+    ? await sql`SELECT id, shipping FROM orders WHERE company_id = ${companyId()} AND user_id = ${who.userId} AND status = 'paid' AND fulfilled IS NOT TRUE AND id <> ${exceptId || 0}`
+    : (who.ids.length
+      ? await sql`SELECT id, shipping FROM orders WHERE company_id = ${companyId()} AND user_id IS NULL AND id = ANY(${who.ids}) AND status = 'paid' AND fulfilled IS NOT TRUE AND id <> ${exceptId || 0}`
+      : { rows: [] });
+  const same = where.rows.filter((o) => Number(o.shipping || 0) === charge).map((o) => o.id);
+  if (same.length) {
+    await sql`UPDATE orders SET address = ${formatted}, details_edited_at = now() WHERE company_id = ${companyId()} AND id = ANY(${same}) AND fulfilled IS NOT TRUE`;
+  }
+  return { updated: same.length, skipped: where.rows.length - same.length };
+}
+
+// Change the contact details or delivery address of an order that has not shipped yet.
+// Allowed for the logged-in customer who placed it, or the guest who placed it in this session.
+// The delivery charge was already paid, so a new address must cost the same to deliver to.
+app.put('/api/orders/:id/details', requireCsrf, ah(async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  if (Number.isNaN(id)) return res.status(404).json({ error: 'Order not found.' });
+  let row = null;
+  if (req.session.userId) row = await findOrderById(id, req.session.userId);
+  if (!row && Array.isArray(req.session.guestOrderIds) && req.session.guestOrderIds.includes(id)) {
+    const result = await sql`SELECT * FROM orders WHERE company_id = ${companyId()} AND id = ${id} AND user_id IS NULL AND status = 'paid'`;
+    row = result.rows[0] || null;
+  }
+  if (!row) return res.status(404).json({ error: 'Order not found.' });
+  if (row.fulfilled) return res.status(409).json({ error: 'This order has already been shipped, so it can no longer be changed. Please contact the store.' });
+
+  const { name, phone, email, instagram, address } = req.body || {};
+  const next = { name: row.guest_name, email: row.guest_email, phone: row.phone, instagram: row.guest_instagram, address: row.address };
+  if (!row.user_id) {
+    const n = typeof name === 'string' ? name.trim() : '';
+    if (!n || n.length > 100) return res.status(400).json({ error: 'Please enter your name.' });
+    next.name = n;
+  }
+  const mail = typeof email === 'string' ? email.toLowerCase().trim() : '';
+  if (mail && (!EMAIL_RE.test(mail) || mail.length > 254)) return res.status(400).json({ error: 'Please enter a valid email address, or leave it blank.' });
+  next.email = mail || null;
+  const ph = normalizePhone(phone);
+  if (!ph) return res.status(400).json({ error: 'Please enter a valid 10-digit mobile number.' });
+  next.phone = ph;
+  const ig = cleanInstagram(instagram);
+  if (ig.error) return res.status(400).json({ error: ig.error });
+  next.instagram = ig.value;
+
+  let charge = null;
+  if (!isEmptyAddress(address)) {
+    const parsed = parseAddress(address);
+    if (parsed.error) return res.status(400).json({ error: parsed.error });
+    const stored = serializeAddress(await fillState(parsed.value));
+    const d = await deliveryChargeFor(stored);
+    if (d.error) return res.status(d.status).json({ error: d.error, unserviceable: d.unserviceable });
+    if (d.charge !== Number(row.shipping || 0)) {
+      return res.status(400).json({ error: 'That address has a different delivery charge than the one you paid. Please contact the store to change it.' });
+    }
+    charge = d.charge;
+    next.address = formatAddress(stored);
+  }
+
+  await sql`UPDATE orders SET guest_name = ${row.user_id ? row.guest_name : next.name}, guest_email = ${next.email}, guest_instagram = ${next.instagram},
+            phone = ${next.phone}, address = ${next.address}, details_edited_at = now()
+            WHERE id = ${id} AND company_id = ${companyId()} AND fulfilled IS NOT TRUE`;
+  let others = { updated: 0, skipped: 0 };
+  if (charge !== null) {
+    others = await applyAddressToOpenOrders(row.user_id ? { userId: row.user_id } : { ids: (req.session.guestOrderIds || []).filter((x) => x !== id) }, next.address, charge, id);
+  }
+  const result = await sql`SELECT * FROM orders WHERE company_id = ${companyId()} AND id = ${id}`;
+  res.json({ order: publicOrder(result.rows[0]), othersUpdated: others.updated, othersSkipped: others.skipped });
+}));
+
 // ---------- Admin portal (/admin) ----------
 // Only accounts with users.is_admin = true (see scripts/make-admin.js). The
 // flag is re-read from the database on every request, so removing it takes
@@ -1349,7 +1489,9 @@ async function photosByProduct() {
 const ORDER_COLUMNS = `
   o.id, o.items, o.total, o.shipping, o.address, o.phone, o.status, o.created_at, o.paid_at,
   o.razorpay_payment_id, o.fulfilled, o.fulfilled_at, o.fulfilled_by, o.courier, o.tracking_number,
-  o.fulfillment_note, COALESCE(u.name, o.guest_name) AS customer_name, COALESCE(o.guest_email, u.email) AS customer_email`;
+  o.fulfillment_note, COALESCE(u.name, o.guest_name) AS customer_name, COALESCE(o.guest_email, u.email) AS customer_email,
+  COALESCE(o.guest_instagram, u.instagram) AS instagram,
+  (SELECT count(*)::int FROM orders x WHERE x.company_id = o.company_id AND x.status IN ('paid', 'refund_needed') AND o.guest_instagram IS NOT NULL AND x.guest_instagram = o.guest_instagram) AS instagram_orders`;
 
 function adminOrder(r) {
   return {
@@ -1366,6 +1508,8 @@ function adminOrder(r) {
     paymentId: r.razorpay_payment_id,
     customerName: r.customer_name,
     customerEmail: r.customer_email,
+    instagram: r.instagram || '',
+    instagramOrders: r.instagram_orders || 0,
     fulfilled: r.fulfilled,
     fulfilledAt: r.fulfilled_at,
     fulfilledBy: r.fulfilled_by,
@@ -2143,7 +2287,8 @@ app.get('/api/admin/export', requireAdmin, ah(async (req, res) => {
         WHERE p.company_id = $1 ORDER BY p.sort_order NULLS LAST, p.id`),
     q('SELECT name, slug, active FROM categories WHERE company_id = $1 ORDER BY sort_order, id'),
     q(`SELECT o.id, o.status, o.total, o.shipping, o.items, o.address, o.phone, o.created_at, o.paid_at, o.razorpay_payment_id AS payment_id,
-              o.fulfilled, o.courier, o.tracking_number, COALESCE(u.name, o.guest_name) AS customer_name, COALESCE(o.guest_email, u.email) AS customer_email
+              o.fulfilled, o.courier, o.tracking_number, COALESCE(u.name, o.guest_name) AS customer_name, COALESCE(o.guest_email, u.email) AS customer_email,
+              COALESCE(o.guest_instagram, u.instagram) AS instagram
          FROM orders o LEFT JOIN users u ON u.id = o.user_id WHERE o.company_id = $1 ORDER BY o.id DESC LIMIT 20000`),
     q('SELECT name, email, address, created_at FROM users WHERE company_id = $1 AND NOT is_admin ORDER BY id'),
     q("SELECT key, value FROM site_content WHERE company_id = $1 AND value IS NOT NULL ORDER BY key")

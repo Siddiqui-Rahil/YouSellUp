@@ -138,6 +138,8 @@ const SCHEMA = {
   show_contact:  { type: 'bool',   label: 'Show the contact section' },
   show_shop_heading: { type: 'bool', label: 'Show the "Our products" heading' },
   show_categories:   { type: 'bool', label: 'Show category buttons above the products' },
+  btn_style:     { type: 'enum',   label: 'Add to cart button style', options: ['outline', 'filled', 'soft'], names: { outline: 'Outlined', filled: 'Filled with your accent colour', soft: 'Soft tint' } },
+  show_buy_now:  { type: 'bool',   label: 'Show the "Buy now" button on products' },
   show_badges:   { type: 'bool',   label: 'Show "In stock" labels on products' },
   order:         { type: 'enum',   label: 'Section order', options: ['story_first', 'shop_first'], names: { story_first: 'About us, then products', shop_first: 'Products, then About us' } },
   announcement:  { type: 'text',   label: 'Announcement bar (leave empty for none)', max: 120 }

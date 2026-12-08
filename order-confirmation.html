@@ -31,6 +31,7 @@
 </section>
 
 <script src="js/auth.js"></script>
+<script src="js/address.js"></script>
 <script>
   const orderContent = document.getElementById('orderContent');
 
@@ -72,11 +73,79 @@
           <strong>Delivery address</strong><br>
           ${ffEscapeHtml(order.address)}
         </div>
+        <div class="order-detail-address">
+          <strong>Contact</strong><br>
+          ${order.guest && order.name ? ffEscapeHtml(order.name) + '<br>' : ''}Phone: ${ffEscapeHtml(order.phone || '—')}${order.email ? '<br>Email: ' + ffEscapeHtml(order.email) : ''}${order.instagram ? '<br>Instagram: @' + ffEscapeHtml(order.instagram) : ''}
+        </div>
+        ${order.canEdit ? `
+        <div style="margin-top:18px;">
+          <button type="button" class="btn-link" id="editDetailsBtn">Edit my details or address</button>
+          <form id="detailsForm" class="account-address-form">
+            <p class="auth-error" id="detailsError"></p>
+            <div class="addr-fields">
+              ${order.guest ? `<label for="odName">Full name</label>
+              <input type="text" id="odName" maxlength="100" autocomplete="name" value="${ffEscapeHtml(order.name || '')}">` : ''}
+              <label for="odEmail">Email <span class="addr-hint">(optional)</span></label>
+              <input type="email" id="odEmail" maxlength="254" autocomplete="email" value="${ffEscapeHtml(order.email || '')}">
+              <label for="odPhone">Mobile number</label>
+              <input type="tel" id="odPhone" maxlength="15" inputmode="tel" autocomplete="tel" value="${ffEscapeHtml(order.phone || '')}">
+              <label for="odInsta">Instagram username <span class="addr-hint">(optional)</span></label>
+              <input type="text" id="odInsta" maxlength="60" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="@yourname" value="${order.instagram ? '@' + ffEscapeHtml(order.instagram) : ''}">
+            </div>
+            <label class="admin-check" style="display:flex;gap:8px;align-items:center;margin:10px 0;"><input type="checkbox" id="odChangeAddr"> Change the delivery address</label>
+            <div id="odAddr" hidden>${ffAddressFields('od', null)}
+              <p class="st-callout" style="margin:10px 0;"><strong>Please note:</strong> this order and your other orders that haven't shipped yet will all be delivered to the new address. Orders that have already shipped can't be changed.</p>
+              <p class="addr-hint">The delivery charge you paid must stay the same, so the new address should have the same delivery charge.</p></div>
+            <button type="submit" class="btn">Save changes</button>
+            <p class="addr-hint">You can change these until your order is shipped.</p>
+          </form>
+        </div>` : '<p class="addr-hint" style="margin-top:14px;">This order has shipped, so it can no longer be changed here. Please contact the store.</p>'}
         <div style="margin-top:32px;">
           <a href="index.html#collection" class="btn">Continue Shopping</a>
         </div>
       </div>
     `;
+    wireEdit(order);
+  }
+
+  function wireEdit(order) {
+    const btn = document.getElementById('editDetailsBtn');
+    if (!btn) return;
+    const form = document.getElementById('detailsForm'), err = document.getElementById('detailsError');
+    btn.addEventListener('click', () => form.classList.toggle('show'));
+    document.getElementById('odChangeAddr').addEventListener('change', (e) => { document.getElementById('odAddr').hidden = !e.target.checked; });
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      err.classList.remove('show');
+      const fail = (m) => { err.textContent = m; err.classList.add('show'); };
+      const body = {
+        phone: document.getElementById('odPhone').value.trim(),
+        email: document.getElementById('odEmail').value.trim(),
+        instagram: document.getElementById('odInsta').value.trim()
+      };
+      if (order.guest) body.name = document.getElementById('odName').value.trim();
+      if (document.getElementById('odChangeAddr').checked) {
+        body.address = ffReadAddress('od');
+        const ae = ffValidateAddress(body.address);
+        if (ae) return fail(ae);
+      }
+      const token = await ffEnsureCsrf();
+      const res = await fetch('/api/orders/' + encodeURIComponent(order.id) + '/details', {
+        method: 'PUT', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': token || '' },
+        body: JSON.stringify(body)
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return fail(data.error || 'Could not save your changes.');
+      render(data.order);
+      const n = data.othersUpdated || 0, k = data.othersSkipped || 0;
+      const note = document.createElement('p');
+      note.className = 'st-callout';
+      note.setAttribute('role', 'status');
+      note.textContent = 'Saved.' + (n ? ` ${n} other order${n === 1 ? '' : 's'} that haven't shipped will go to the new address too.` : '') +
+        (k ? ` ${k} other order${k === 1 ? ' has' : 's have'} a different delivery charge, so ${k === 1 ? 'it was' : 'they were'} left as before. Please contact the store to change ${k === 1 ? 'it' : 'them'}.` : '');
+      document.querySelector('.order-confirm').prepend(note);
+    });
   }
 
   (async function loadOrder() {

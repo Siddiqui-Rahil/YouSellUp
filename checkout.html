@@ -77,7 +77,9 @@
               <label for="guestEmail">Email <span class="addr-hint">(optional — for order and shipping updates)</span></label>
               <input type="email" id="guestEmail" maxlength="254" autocomplete="email" value="${user && user.email ? String(user.email).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])) : ''}">
               <label for="checkoutPhone">Mobile number</label>
-              <input type="tel" id="checkoutPhone" maxlength="15" inputmode="tel" autocomplete="tel" placeholder="10-digit mobile number">
+              <input type="tel" id="checkoutPhone" maxlength="15" inputmode="tel" autocomplete="tel" placeholder="10-digit mobile number" value="${user && user.phone ? String(user.phone).replace(/[^0-9]/g, '') : ''}">
+              <label for="guestInstagram">Instagram username <span class="addr-hint">(optional — so the store can find your order)</span></label>
+              <input type="text" id="guestInstagram" maxlength="60" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="@yourname" value="${user && user.instagram ? '@' + String(user.instagram).replace(/[^A-Za-z0-9._]/g, '') : ''}">
             </div>
             <h2>Delivery Address</h2>
             ${ffAddressFields('checkout', user ? user.addressParts : null)}
@@ -152,7 +154,7 @@
 
       const email = document.getElementById('guestEmail').value.trim();
       if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail('Please enter a valid email address, or leave it blank.');
-      let guest = { email };
+      let guest = { email, instagram: document.getElementById('guestInstagram').value.trim() };
       if (!user) {
         guest.name = document.getElementById('guestName').value.trim();
         if (!guest.name) return fail('Please enter your name.');

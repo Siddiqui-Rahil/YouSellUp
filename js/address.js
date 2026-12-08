@@ -8,37 +8,32 @@ function ffAddressFields(prefix, parts) {
   const v = (k) => ffEscapeHtml(a[k] || '');
   return `
     <div class="addr-fields">
-      <label for="${prefix}Line1">Address line 1 <span class="addr-hint">(house / flat, street)</span></label>
+      <label for="${prefix}Line1">Flat / room no. and building <span class="addr-hint">(e.g. Flat 302, Sunrise Apartments)</span></label>
       <input type="text" id="${prefix}Line1" maxlength="100" autocomplete="address-line1" value="${v('line1')}">
-      <label for="${prefix}Line2">Address line 2 <span class="addr-hint">(landmark, area — optional)</span></label>
+      <label for="${prefix}Line2">Lane and area <span class="addr-hint">(e.g. 4th Lane, Andheri West)</span></label>
       <input type="text" id="${prefix}Line2" maxlength="100" autocomplete="address-line2" value="${v('line2')}">
-      <div class="addr-row">
-        <div>
-          <label for="${prefix}City">City</label>
-          <input type="text" id="${prefix}City" maxlength="60" autocomplete="address-level2" value="${v('city')}">
-        </div>
-        <div>
-          <label for="${prefix}Pin">PIN code</label>
-          <input type="text" id="${prefix}Pin" class="addr-pin" maxlength="6" inputmode="numeric" pattern="[1-9][0-9]{5}" autocomplete="postal-code" value="${v('pincode')}">
-        </div>
-      </div>
+      <label for="${prefix}Landmark">Landmark <span class="addr-hint">(e.g. near Shivaji Temple, opposite the school)</span></label>
+      <input type="text" id="${prefix}Landmark" maxlength="100" value="${v('landmark')}">
+      <label for="${prefix}Pin">PIN code</label>
+      <input type="text" id="${prefix}Pin" class="addr-pin" maxlength="6" inputmode="numeric" pattern="[1-9][0-9]{5}" autocomplete="postal-code" value="${v('pincode')}">
       <p class="pin-status" aria-live="polite"></p>
     </div>`;
 }
 
 function ffReadAddress(prefix) {
   const val = (id) => document.getElementById(prefix + id).value.replace(/\s+/g, ' ').trim();
-  return { line1: val('Line1'), line2: val('Line2'), city: val('City'), pincode: val('Pin') };
+  return { line1: val('Line1'), line2: val('Line2'), landmark: val('Landmark'), pincode: val('Pin') };
 }
 
 function ffAddressIsEmpty(a) {
-  return !a.line1 && !a.line2 && !a.city && !a.pincode;
+  return !a.line1 && !a.line2 && !a.landmark && !a.pincode;
 }
 
 // Returns an error message, or '' when the address is valid.
 function ffValidateAddress(a) {
-  if (a.line1.length < 3) return 'Please enter address line 1 (house / flat, street).';
-  if (a.city.length < 2 || !/^[\p{L}][\p{L} .'()-]*$/u.test(a.city)) return 'Please enter a valid city.';
+  if (a.line1.length < 3) return 'Please enter your flat / room number and building.';
+  if (a.line2.length < 3) return 'Please enter your lane and area.';
+  if (a.landmark.length < 3) return 'Please enter a landmark, for example near a temple, school or shop.';
   if (!/^[1-9][0-9]{5}$/.test(a.pincode)) return 'PIN code must be 6 digits and cannot start with 0.';
   return '';
 }
